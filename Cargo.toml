@@ -3,7 +3,7 @@ name = "soniv"
 version = "0.1.2"
 edition = "2024"
 license = "GPL-3.0-only"
-repository = "https://github.com/mhafizhibrahim/dengerin-web"
+repository = "https://github.com/mhafizhibrahim/soniv"
 description = "Native YouTube Music client"
 
 [features]

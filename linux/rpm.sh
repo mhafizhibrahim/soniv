@@ -70,7 +70,7 @@ Version: $rpmver
 Release: 1
 Summary: soniv, a native YouTube Music client
 License: GPL-3.0-only
-URL: https://github.com/mhafizhibrahim/dengerin-web
+URL: https://github.com/mhafizhibrahim/soniv
 Requires: libxkbcommon.so.0()(64bit) libxkbcommon-x11.so.0()(64bit) libwayland-client.so.0()(64bit) libwayland-egl.so.1()(64bit) libEGL.so.1()(64bit)
 Requires: (gstreamer1-plugins-good%{_isa} or gstreamer-plugins-good%{_isa})
 Requires: desktop-file-utils

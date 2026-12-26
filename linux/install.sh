@@ -6,11 +6,11 @@
 #
 # Run it from the extracted download, or straight from the web, which fetches the
 # latest release first:
-#   curl -fsSL https://raw.githubusercontent.com/mhafizhibrahim/dengerin-web/main/linux/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/mhafizhibrahim/soniv/main/linux/install.sh | sh
 # `install.sh --uninstall` removes it again.
 set -e
 
-repo=mhafizhibrahim/dengerin-web
+repo=mhafizhibrahim/soniv
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 lib=$HOME/.local/lib/soniv
 bin=$HOME/.local/bin

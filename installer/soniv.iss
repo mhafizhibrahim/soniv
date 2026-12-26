@@ -27,7 +27,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=huezastudios
 AppPublisherURL=https://soniv.my.id
-AppSupportURL=https://github.com/mhafizhibrahim/dengerin-web/issues
+AppSupportURL=https://github.com/mhafizhibrahim/soniv/issues
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -128,7 +128,7 @@ begin
   Policy.Text :=
     'soniv has no accounts of its own and collects nothing about you.' + #13#10 + #13#10 +
     'For the features you use, it contacts YouTube Music and Google (browsing, playback, sign-in), lyric services (Better Lyrics, Unison, LRCLib, Google Translate), SponsorBlock and GitHub (updates), plus optional services you connect yourself such as Last.fm, ListenBrainz, Spotify, Discord and AirPlay speakers.' + #13#10 + #13#10 +
-    'The full policy is in PRIVACY.md in the install folder and online at https://github.com/mhafizhibrahim/dengerin-web/blob/main/PRIVACY.md. soniv sends no analytics, telemetry or crash reports.' + #13#10 + #13#10 +
+    'The full policy is in PRIVACY.md in the install folder and online at https://github.com/mhafizhibrahim/soniv/blob/main/PRIVACY.md. soniv sends no analytics, telemetry or crash reports.' + #13#10 + #13#10 +
     'Checking "Limit automatic online features" turns off automatic update checks, theme marketplace checks, online lyrics lookups and SponsorBlock. Playing or searching for music still contacts YouTube Music when you ask for it. To allow those features later, delete privacy-opt-out.txt in the soniv data folder.';
 
   PrivacyLimit := TNewCheckBox.Create(PrivacyPage);

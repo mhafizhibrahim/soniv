@@ -64,7 +64,7 @@ const MAX_RETRY_AFTER_SECS: u64 = 3600;
 /// The upstream only accepts keyed requests whose User-Agent starts with this.
 const USER_AGENT_PREFIX: &str = "soniv/";
 /// Sent upstream when the client's own User-Agent isn't a `soniv/` one.
-const FALLBACK_USER_AGENT: &str = concat!("soniv/lyrics-proxy-", env!("CARGO_PKG_VERSION"), " (+https://github.com/mhafizhibrahim/dengerin-web)");
+const FALLBACK_USER_AGENT: &str = concat!("soniv/lyrics-proxy-", env!("CARGO_PKG_VERSION"), " (+https://github.com/mhafizhibrahim/soniv)");
 const MAX_USER_AGENT_LEN: usize = 200;
 /// Spicy Lyrics' terms allow keeping its lyrics for 30 days from the upstream's fetch of them.
 const SPICY_MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;

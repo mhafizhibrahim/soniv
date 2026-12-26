@@ -107,7 +107,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "soniv, a native YouTube Music client";
-    homepage = "https://github.com/mhafizhibrahim/dengerin-web";
+    homepage = "https://github.com/mhafizhibrahim/soniv";
     license = lib.licenses.gpl3Only;
     mainProgram = "soniv";
     platforms = lib.platforms.linux;

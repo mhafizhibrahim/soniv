@@ -72,7 +72,7 @@ Depends: $depends
 Recommends: pulseaudio-utils
 Section: sound
 Priority: optional
-Homepage: https://github.com/mhafizhibrahim/dengerin-web
+Homepage: https://github.com/mhafizhibrahim/soniv
 Description: soniv, a native YouTube Music client
  A fast, native YouTube Music client. It used to be called soniv.
 EOF
