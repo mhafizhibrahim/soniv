@@ -5,19 +5,19 @@
   <p>A native Windows, Linux and Android music player built in Rust with egui and rodio. No Electron, no hidden browser: a 20.7 MB portable download and about 101 MB of private memory at rest on Windows.</p>
   
   <p>
-    <a href="https://github.com/mhafizhibrahim/dengerin-web/releases/latest"><img src="https://img.shields.io/github/v/release/mhafizhibrahim/dengerin-web?style=flat-square&color=ff4e45" alt="Latest release"></a>
-    <a href="https://github.com/mhafizhibrahim/dengerin-web/releases"><img src="https://img.shields.io/github/downloads/mhafizhibrahim/dengerin-web/total?style=flat-square&color=ff4e45" alt="Downloads"></a>
+    <a href="https://github.com/mhafizhibrahim/soniv/releases/latest"><img src="https://img.shields.io/github/v/release/mhafizhibrahim/soniv?style=flat-square&color=ff4e45" alt="Latest release"></a>
+    <a href="https://github.com/mhafizhibrahim/soniv/releases"><img src="https://img.shields.io/github/downloads/mhafizhibrahim/soniv/total?style=flat-square&color=ff4e45" alt="Downloads"></a>
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-333?style=flat-square" alt="Platforms">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/mhafizhibrahim/dengerin-web?style=flat-square&color=333" alt="License: GPL-3.0"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/mhafizhibrahim/soniv?style=flat-square&color=333" alt="License: GPL-3.0"></a>
   </p>
 
   <p>
     <a href="https://soniv.my.id/">Website</a> ·
-    <a href="https://github.com/mhafizhibrahim/dengerin-web/releases/latest">Download</a> ·
+    <a href="https://github.com/mhafizhibrahim/soniv/releases/latest">Download</a> ·
     <a href="#features">Features</a> ·
     <a href="#installation">Installation</a> ·
     <a href="#building-from-source">Build from source</a> ·
-    <a href="https://github.com/mhafizhibrahim/dengerin-web/discussions">Discussions</a> ·
+    <a href="https://github.com/mhafizhibrahim/soniv/discussions">Discussions</a> ·
   </p>
 
 </div>
@@ -124,7 +124,7 @@ Community themes live on [themes.soniv.my.id](https://themes.soniv.my.id), where
 
 ## Installation
 
-Downloads for every platform are on the [latest release](https://github.com/mhafizhibrahim/dengerin-web/releases/latest). Once installed, soniv keeps itself up to date; you can turn this off, or switch to nightly builds, in **Settings › About › Updates**.
+Downloads for every platform are on the [latest release](https://github.com/mhafizhibrahim/soniv/releases/latest). Once installed, soniv keeps itself up to date; you can turn this off, or switch to nightly builds, in **Settings › About › Updates**.
 
 Windows downloads are `soniv-setup-<version>.exe` (installer) and `soniv-portable-<version>.zip` (20.7 MB portable), Linux builds are listed below, and Android gets `soniv-<version>-android-arm64.apk`.
 
@@ -143,7 +143,7 @@ Download `soniv-setup-<version>.exe` and run it. Most PCs (Intel or AMD) need th
 <summary><b>Linux</b></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mhafizhibrahim/dengerin-web/main/linux/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/mhafizhibrahim/soniv/main/linux/install.sh | sh
 ```
 
 This installs soniv for your user (no root) in `~/.local/lib/soniv`, with a `soniv` command and an app menu entry. If WebKitGTK, other required libraries or desktop-file-utils (which lets the browser open jam links in the app) are missing, it installs them too (that step asks for your password). You can also download `soniv-<version>-linux-x86_64.tar.gz`, extract it and run `./install.sh`.
@@ -204,8 +204,8 @@ Sign-ins are still kept by the system (Credential Manager on Windows, your keyri
 You need the [Rust toolchain](https://rustup.rs/).
 
 ```sh
-git clone https://github.com/mhafizhibrahim/dengerin-web.git
-cd dengerin-web
+git clone https://github.com/mhafizhibrahim/soniv.git
+cd soniv
 ```
 
 <details open>

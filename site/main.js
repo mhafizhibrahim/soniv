@@ -488,7 +488,7 @@ void main(){
   }));
 
   /* ---------------- live GitHub data ---------------- */
-  const REPO = "mhafizhibrahim/dengerin-web";
+  const REPO = "mhafizhibrahim/soniv";
   const cached = (key, url) => {
     try {
       const hit = JSON.parse(sessionStorage.getItem(key) || "null");

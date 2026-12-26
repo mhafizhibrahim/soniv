@@ -8,7 +8,7 @@ The setup described below is prepared in the repository so signing can be enable
 
 ## When signing is configured
 
-Every stable release of soniv for Windows is built by GitHub Actions from the tagged source in [mhafizhibrahim/dengerin-web](https://github.com/mhafizhibrahim/dengerin-web) and signed through SignPath's GitHub trusted build system, which verifies the workflow, repository, commit and CI artifact before signing. Nightly builds are not signed.
+Every stable release of soniv for Windows is built by GitHub Actions from the tagged source in [mhafizhibrahim/soniv](https://github.com/mhafizhibrahim/soniv) and signed through SignPath's GitHub trusted build system, which verifies the workflow, repository, commit and CI artifact before signing. Nightly builds are not signed.
 
 The signed files are:
 

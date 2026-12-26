@@ -321,7 +321,7 @@ logs "upstream auth rejected".
 
 User-Agent: the API requires a `soniv/...` one. If the client's `User-Agent` starts with
 `soniv/`, it is forwarded (printable ASCII only, at most 200 characters). Otherwise the worker
-sends `soniv/lyrics-proxy-<version> (+https://github.com/mhafizhibrahim/dengerin-web)`
+sends `soniv/lyrics-proxy-<version> (+https://github.com/mhafizhibrahim/soniv)`
 (`upstream_user_agent` in `src/lib.rs`).
 
 ## Deploy (going live)
