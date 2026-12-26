@@ -31,8 +31,11 @@ impl std::error::Error for Unsupported {}
 pub struct Tray;
 
 impl Tray {
-    pub fn new(_: &Variant, _: impl Fn() + Send + Sync + Clone + 'static) -> anyhow::Result<Self> {
+    pub fn new(_: &Variant, _: bool, _: impl Fn() + Send + Sync + Clone + 'static) -> anyhow::Result<Self> {
         Err(Unsupported("Android has no system tray".into()).into())
+    }
+    pub fn visible(&self) -> bool {
+        false
     }
     pub fn set_shown(&mut self, _: bool) {}
     pub fn set_now(&mut self, _: Option<(&str, &str)>, _: bool) {}

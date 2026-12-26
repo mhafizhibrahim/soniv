@@ -1,5 +1,7 @@
 //! Page bodies. Every page fades and slides in when navigated to.
 
+#[cfg(target_os = "android")]
+use crate::nodialog as rfd;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
