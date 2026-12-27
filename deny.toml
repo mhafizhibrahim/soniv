@@ -1,0 +1,10 @@
+# Checked by .github/workflows/advisories.yml (`cargo deny check advisories`).
+
+[advisories]
+ignore = [
+    # RUSTSEC-2026-0724: zbus 5.19.0 stops reading D-Bus messages with an unknown
+    # header field. Fixed in zbus 6.0, but accesskit_unix, atspi-common and
+    # atspi-proxies still require zbus ^5, so no compatible patch is available.
+    # Revisit when those crates move to zbus 6.
+    { id = "RUSTSEC-2026-0724", reason = "no semver-compatible patch: dependent crates require zbus ^5", expiry = "P90D" },
+]
