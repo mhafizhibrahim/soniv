@@ -17,21 +17,13 @@
 	"build": {
 		"command": "cargo install -q worker-build --version ~0.8 --locked && worker-build --release"
 	},
-	"r2_buckets": [
-		// Where found lyrics are stored. Create it with `npx wrangler r2 bucket create soniv-lyrics` and give it
-		// the lifecycle rule in README.md ("Deploy"). A fork deploying its own copy picks its own bucket name.
-		{
-			"binding": "LYRICS_BUCKET",
-			"bucket_name": "soniv-lyrics"
-		}
-	],
 	"kv_namespaces": [
-		// The production KV namespace that held the cache before the bucket. It is only read, so what it still
-		// holds is served until it expires (see "Moving from KV" in README.md). Remove this block 30 days after
-		// the first deploy with the bucket. A fork starting fresh leaves it out.
+		// Where found lyrics are stored. Create it with `npx wrangler kv namespace create soniv-lyrics`
+		// and put the returned id here. KV expires each entry at its own `expiration_ttl`, so there is
+		// no lifecycle rule to set up. A fork deploying its own copy picks its own namespace.
 		{
 			"binding": "LYRICS",
-			"id": "ad84c6d6583d4d569b5d14c3e1698871",
+			"id": "935f9c9802104d83a621c37dff40f27b",
 			"remote": true
 		}
 	],
@@ -57,8 +49,8 @@
 	],
 	"vars": {
 		"UPSTREAM": "https://lyrics.api.dacubeking.com",
-		// Seconds the bucket keeps found lyrics. A confirmed "no lyrics" never goes to the bucket, only to the memory and edge
-		// caches below, for at most 1800 seconds.
+		// Seconds KV keeps found lyrics (its `expiration_ttl`; at least 60). A confirmed "no lyrics"
+		// never goes to KV, only to the memory and edge caches below, for at most 1800 seconds.
 		"CACHE_TTL_SECS": "2592000",
 		// Seconds each worker isolate keeps an answer in its own memory (at most 86400, 0 = off; 16 MiB per
 		// isolate). Works on workers.dev too. /invalidate only clears the isolate it lands on, so other
