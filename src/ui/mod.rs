@@ -189,6 +189,24 @@ fn artist_column(saved: Option<&str>) -> bool {
     saved == Some("1")
 }
 
+/// Local-only marker written on the first save after the search bar and colour mode became
+/// centered and dark by default. Once it is there, the saved toggles are respected. It is not
+/// a portable preference, so it stays out of `settings_file::KEYS`.
+const DEFAULTS_MIGRATED: &str = "soniv_defaults_migrated";
+
+/// Settings › Appearance › Mode, from its saved key. On the first launch after dark became
+/// the default, everyone gets dark even if "system" or "light" was saved before.
+fn load_appearance(dev: Option<String>, saved: Option<String>, migrated: bool) -> theme::Appearance {
+    dev.map(|v| theme::Appearance::from_key(&v))
+        .unwrap_or_else(|| if migrated { theme::Appearance::from_key(&saved.unwrap_or_default()) } else { theme::Appearance::Dark })
+}
+
+/// Settings › Appearance › Centered search bar, from its saved key. On the first launch after
+/// it became the default, everyone gets it centered even if "0" was saved before.
+fn load_centered_search_bar(saved: Option<String>, migrated: bool) -> bool {
+    !migrated || saved.is_none_or(|v| v == "1")
+}
+
 /// The page picked to open on, from the saved `start_page` key (Home for anything unknown).
 fn start_choice(saved: &str) -> Page {
     START_PAGES.into_iter().find(|(k, ..)| *k == saved).map_or(Page::Home, |(.., p)| p)
@@ -1370,6 +1388,7 @@ impl App {
         language: Option<String>,
     ) -> Self {
         let get = |k: &str| storage.and_then(|s| s.get_string(k));
+        let defaults_migrated = get(DEFAULTS_MIGRATED).is_some();
         // Dev hook: YTM_FONT=<font name> tries a font without saving it.
         theme::set_font_choice(&dev_var("YTM_FONT").map(str::to_owned).or_else(|| get("font")).unwrap_or_default());
         theme::set_lyric_font_choice(&get("lyric_font").unwrap_or_default());
@@ -1727,7 +1746,7 @@ impl App {
             theme_id: saved_theme(std::env::var("YTM_THEME").ok(), &get),
             chrome_applied: None,
             // Dev hook: YTM_APPEARANCE=light|dark|system tries a mode without saving it.
-            appearance: theme::Appearance::from_key(&dev_var("YTM_APPEARANCE").map(str::to_owned).or_else(|| get("appearance")).unwrap_or_default()),
+            appearance: load_appearance(dev_var("YTM_APPEARANCE").map(str::to_owned), get("appearance"), defaults_migrated),
             accent_source: AccentSource::from_key(&get("custom_accent").unwrap_or_default()),
             accent_controls: get("accent_controls").is_some_and(|v| v == "1"),
             anim_bg: get("anim_bg").is_none_or(|v| v == "1"),
@@ -1747,7 +1766,7 @@ impl App {
             rubber_band: get("rubber_band").is_none_or(|v| v == "1"),
             seek_knob_always: get("seek_knob_always").is_some_and(|v| v == "1"),
             quality_badge: get("quality_badge").is_some_and(|v| v == "1"),
-            centered_search_bar: get("centered_search_bar").is_some_and(|v| v == "1"),
+            centered_search_bar: load_centered_search_bar(get("centered_search_bar"), defaults_migrated),
             artist_column: artist_column(get("artist_column").as_deref()),
             hide_covers: get("hide_covers").is_some_and(|v| v == "1"),
             time_left: get("time_left").is_some_and(|v| v == "1"),
@@ -3650,6 +3669,7 @@ impl App {
         if dev_var("YTM_APPEARANCE").is_none() {
             storage.set_string("appearance", self.appearance.key().to_owned());
             storage.set_string("custom_accent", self.accent_source.key());
+            storage.set_string(DEFAULTS_MIGRATED, "1".to_owned());
         }
         if std::env::var_os("YTM_THEME").is_none() {
             storage.set_string("theme", self.theme_id.clone());
@@ -4206,6 +4226,43 @@ mod artist_column_tests {
         let back = super::settings_file::parse(&text).unwrap();
         assert_eq!(back.get("artist_column").map(String::as_str), Some("1"));
         assert!(super::artist_column(back.get("artist_column").map(String::as_str)));
+    }
+}
+
+#[cfg(test)]
+mod defaults_migration_tests {
+    use super::{load_appearance, load_centered_search_bar, DEFAULTS_MIGRATED};
+    use crate::theme::Appearance;
+
+    #[test]
+    fn the_first_launch_after_upgrading_centers_and_darkens_everything() {
+        // New install, and saved preferences from a build that defaulted both off.
+        assert!(load_centered_search_bar(None, false));
+        assert!(load_centered_search_bar(Some("0".into()), false));
+        assert_eq!(load_appearance(None, None, false), Appearance::Dark);
+        assert_eq!(load_appearance(None, Some("system".into()), false), Appearance::Dark);
+        assert_eq!(load_appearance(None, Some("light".into()), false), Appearance::Dark);
+    }
+
+    #[test]
+    fn afterwards_the_saved_toggles_are_respected() {
+        assert!(load_centered_search_bar(None, true));
+        assert!(load_centered_search_bar(Some("1".into()), true));
+        assert!(!load_centered_search_bar(Some("0".into()), true));
+        assert_eq!(load_appearance(None, None, true), Appearance::Dark);
+        assert_eq!(load_appearance(None, Some("dark".into()), true), Appearance::Dark);
+        assert_eq!(load_appearance(None, Some("light".into()), true), Appearance::Light);
+        assert_eq!(load_appearance(None, Some("system".into()), true), Appearance::System);
+    }
+
+    #[test]
+    fn a_dev_appearance_override_wins_without_using_up_the_migration() {
+        assert_eq!(load_appearance(Some("light".into()), Some("system".into()), false), Appearance::Light);
+        assert_eq!(load_appearance(Some("system".into()), Some("light".into()), true), Appearance::System);
+        let save_to = include_str!("mod.rs");
+        assert!(save_to.contains("if dev_var(\"YTM_APPEARANCE\").is_none()"));
+        assert!(save_to.contains("storage.set_string(DEFAULTS_MIGRATED"));
+        assert!(!super::settings_file::KEYS.contains(&DEFAULTS_MIGRATED));
     }
 }
 
