@@ -236,17 +236,14 @@ fn in_flatpak(info: &Path, pretend: bool) -> bool {
 
 /// Whether a package manager owns this copy (the .deb, the Arch package, the .rpm or a
 /// Flatpak), or it's an AppImage with no file to replace: it only says a new version is out.
-/// Android too, until it's asked for ([`Updater::download`]): it may be on mobile data.
 pub fn packaged() -> bool {
-    cfg!(target_os = "android") || flatpak() || deb() || pacman() || rpm() || (appimage() && appimage_file().is_none())
+    flatpak() || deb() || pacman() || rpm() || (appimage() && appimage_file().is_none())
 }
 
 /// What to do with the new version, for a copy a package manager owns. A Flatpak
 /// comes first: one made from the .deb or the Arch package keeps its marker.
 pub fn package_step() -> &'static str {
-    if cfg!(target_os = "android") {
-        crate::tr!("window-package-android")
-    } else if flatpak() {
+    if flatpak() {
         crate::tr!("window-package-flatpak")
     } else if pacman() {
         crate::tr!("window-package-instructions")
@@ -342,9 +339,6 @@ fn kind() -> Kind {
 
 /// The release asset a copy updates from.
 fn asset_name(kind: Kind, version: &str, os: &str, arch: &str) -> String {
-    if cfg!(target_os = "android") {
-        return format!("{APP}-{version}-android-arm64.apk");
-    }
     match kind {
         Kind::Pacman => return pacman_package(version, arch),
         Kind::Rpm => return rpm_package(version, arch),
@@ -592,12 +586,6 @@ impl Updater {
             log::warn!("update: the last update didn't install: {why} (see {})", dir.join("install.log").display());
             let _ = std::fs::remove_file(dir.join(FAILED));
         }
-        // The one this was installed from. One not installed yet is kept: allowing the app
-        // to install it can make Android end the app.
-        #[cfg(target_os = "android")]
-        {
-            let _ = std::fs::remove_file(dir.join(format!("{APP}-{}-android-arm64.apk", current_version())));
-        }
         Self {
             state: Arc::new(Mutex::new(State::Idle)),
             dir,
@@ -710,16 +698,6 @@ impl Updater {
     /// Check for a newer release and download it (unless this copy is [`packaged`]), in
     /// the background.
     pub fn check(&self) {
-        self.start(false);
-    }
-
-    /// Download the release that's out, and install it: for Android, when it's asked for.
-    pub fn download(&self) {
-        self.start(true);
-    }
-
-    fn start(&self, download: bool) {
-        // Privacy opt-out: no GitHub traffic for update checks or APK downloads either.
         if crate::network_limited() || matches!(self.state(), State::Checking | State::Downloading { .. } | State::Ready { .. }) {
             return;
         }
@@ -732,18 +710,13 @@ impl Updater {
             };
             loop {
                 let nightly = this.nightly.load(Relaxed);
-                let result = rt.block_on(this.run(nightly, download));
+                let result = rt.block_on(this.run(nightly));
                 // The channel changed while this ran: check again on the new one.
                 if this.nightly.load(Relaxed) != nightly {
                     continue;
                 }
                 match result {
-                    Ok(s) => {
-                        this.set(s);
-                        if download {
-                            this.install(false);
-                        }
-                    }
+                    Ok(s) => this.set(s),
                     Err(e) => match e.downcast_ref::<RateLimited>() {
                         Some(&RateLimited(until)) => {
                             log::warn!("update check: GitHub's rate limit, trying again in {}s", until.saturating_duration_since(Instant::now()).as_secs());
@@ -760,7 +733,7 @@ impl Updater {
         });
     }
 
-    async fn run(&self, nightly: bool, download: bool) -> anyhow::Result<State> {
+    async fn run(&self, nightly: bool) -> anyhow::Result<State> {
         let http = client()?;
         // The list, on stable too: GitHub's latest release is the one copies before 2.0.3
         // read, so it can stay the 2.0.3 that brings 2.0.2 back to 0.x while 0.x goes on.
@@ -793,7 +766,7 @@ impl Updater {
         };
         let want = asset["name"].as_str().unwrap_or_default();
         let url = asset["browser_download_url"].as_str().ok_or_else(|| anyhow::anyhow!("asset has no URL"))?;
-        if packaged() && !download {
+        if packaged() {
             log::info!("update: {version} is out");
             return Ok(State::Available { version, url: url.to_owned() });
         }
@@ -849,8 +822,8 @@ impl Updater {
         let unpacked = self.dir.join(format!("soniv-{version}"));
         let ready = if cfg!(target_os = "macos") && !portable {
             open_dmg(&path, &unpacked)?
-        } else if appimage_file().is_some() || cfg!(target_os = "android") {
-            // The AppImage (or the APK) is the whole app, nothing to unpack.
+        } else if appimage_file().is_some() {
+            // The AppImage is the whole app, nothing to unpack.
             path
         } else if portable || cfg!(unix) {
             unzip_exe(&path, &unpacked)?
@@ -861,18 +834,8 @@ impl Updater {
         Ok(State::Ready { version, installer: ready })
     }
 
-    /// Hand the downloaded APK to Android, which asks first where it has to, and ends the
-    /// app to put the new one in its place.
-    #[cfg(target_os = "android")]
-    pub fn install(&self, _relaunch: bool) {
-        if let State::Ready { installer, .. } = self.state() {
-            crate::android::install(&installer);
-        }
-    }
-
     /// Run the downloaded installer silently once this process has exited, then
     /// (if `relaunch`) start the updated app.
-    #[cfg(not(target_os = "android"))]
     pub fn install(&self, relaunch: bool) {
         let State::Ready { installer, .. } = self.state() else { return };
         // An AppImage's binary is in its image, gone once it exits: the image file is

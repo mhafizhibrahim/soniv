@@ -5,8 +5,7 @@ This program is a modified version of ytm-rs (GPL-3.0-only),
 Copyright (c) grapedjuice et al. Modified in 2026 by huezastudios.
 Upstream source: https://github.com/grapedjuice/ytm-rs
 
-The Android port (android/, src/*_android.rs, src/nodialog.rs, src/ui/mobile.rs
-and the Android notes in vendor/winit and vendor/souvlaki) is adapted from
+The narrow-window layout (src/ui/mobile.rs) is adapted from
 Grace-Rasaily780/ytm-rs, branch android-port (GPL-3.0-only):
 https://github.com/Grace-Rasaily780/ytm-rs
 

@@ -422,24 +422,13 @@ impl App {
         }
     }
 
-    /// The new version a packaged copy was told of, asked for: the browser downloads it, or
-    /// on Android the app does, and installs it.
+    /// The new version a packaged copy was told of, asked for: the browser downloads it.
     pub(super) fn get_update(&self, ctx: &egui::Context, url: &str) {
-        match &self.updater {
-            Some(u) if cfg!(target_os = "android") => u.download(),
-            _ => ctx.open_url(egui::OpenUrl::new_tab(url)),
-        }
+        ctx.open_url(egui::OpenUrl::new_tab(url));
     }
 
     /// Close the app so the downloaded update installs, then relaunch it.
     pub(super) fn restart_to_update(&mut self, ctx: &egui::Context) {
-        // Android closes the app itself, once it's allowed to install.
-        if cfg!(target_os = "android") {
-            if let Some(u) = &self.updater {
-                u.install(false);
-            }
-            return;
-        }
         self.restart_for_update = true;
         self.quit(ctx);
     }
@@ -656,9 +645,7 @@ impl App {
     /// Not while the song-recognition card is up: it's a window of its own, shown with the
     /// app's hidden, and its cover would go blank.
     pub(super) fn trim_hidden(&mut self, ctx: &egui::Context) {
-        // Android has taken the surface by now: the frame painted for this would fail, which
-        // ends the app, a minute into playing in the background.
-        if !self.window_hidden || self.recognize.phase().is_some() || cfg!(target_os = "android") {
+        if !self.window_hidden || self.recognize.phase().is_some() {
             self.hidden_since = None;
             self.trim = super::Trim::No;
             return;

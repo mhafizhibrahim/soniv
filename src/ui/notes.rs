@@ -267,7 +267,7 @@ pub struct NotesDialog {
 
 /// The button that installs a downloaded update.
 pub fn install_label() -> &'static str {
-    if cfg!(target_os = "android") { crate::tr!("window-install-update") } else { crate::tr!("settings-restart-to-update") }
+    crate::tr!("settings-restart-to-update")
 }
 
 pub fn dialog(app: &mut App, ctx: &egui::Context) {
@@ -304,8 +304,6 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
             ui.add_space(6.0);
             let sub = if available.is_some() {
                 crate::tr!("window-notes-status", version = crate::update::current_version(), step = crate::update::package_step())
-            } else if ready && cfg!(target_os = "android") {
-                crate::tr!("window-update-downloaded", version = d.version.as_str())
             } else if ready {
                 crate::tr!("window-installed-when-closed", version = d.version.as_str())
             } else if d.version == crate::update::current_version() {

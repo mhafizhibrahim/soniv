@@ -7,12 +7,6 @@ use std::{fmt::Debug, time::Duration};
 
 pub use config::*;
 pub use platform::{Error, MediaControls};
-/// soniv: a media button pressed in the Android app, for the activity to hand over.
-#[cfg(target_os = "android")]
-pub use platform::dispatch as android_command;
-/// soniv: the app's other calls to its activity go the same way.
-#[cfg(target_os = "android")]
-pub use platform::call as android_call;
 
 /// The status of media playback.
 #[derive(Clone, PartialEq, Eq, Debug)]

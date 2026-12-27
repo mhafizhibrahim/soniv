@@ -1195,9 +1195,6 @@ pub struct App {
     source_test: Arc<std::sync::Mutex<SourceTest>>,
     /// Close and start again (the proxy changed).
     restart_app: bool,
-    /// The system bars' icons, as last asked for: dark ones on a light page.
-    #[cfg(target_os = "android")]
-    light_bars: Option<bool>,
     /// The media controls' cover as a local file (video id, `file://` path), fetched
     /// through the proxy: Windows would otherwise download the URL itself, directly.
     media_cover: Arc<std::sync::Mutex<Option<(String, String)>>>,
@@ -1721,8 +1718,6 @@ impl App {
             source_note: None,
             source_test: Default::default(),
             restart_app: false,
-            #[cfg(target_os = "android")]
-            light_bars: None,
             media_cover: Default::default(),
             radio_pending: None,
             radio_asks: 0,
@@ -2074,45 +2069,6 @@ impl App {
     /// Whether [`Self::nav_back`] has something to go back from.
     fn can_go_back(&self) -> bool {
         self.fullscreen || self.np_open || self.settings_open || self.search_all_shown().is_some() || !self.back.is_empty()
-    }
-
-    /// Android's Back, from the button or the edge swipe: what's open closes first, then the
-    /// pages, then the app goes out of sight. It never reaches egui as itself.
-    #[cfg(target_os = "android")]
-    fn system_back(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        use egui::{Event, Key};
-        let is_back = |e: &Event| matches!(e, Event::Key { key: Key::BrowserBack, .. });
-        let pressed = raw.events.iter().any(|e| matches!(e, Event::Key { key: Key::BrowserBack, pressed: true, repeat: false, .. }));
-        raw.events.retain(|e| !is_back(e));
-        if !pressed {
-            return;
-        }
-        let over = egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer()).is_some() || self.dialog.is_some() || self.palette.is_open();
-        if over {
-            // They all close on Escape.
-            for pressed in [true, false] {
-                raw.events.push(Event::Key { key: Key::Escape, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
-            }
-        } else if ctx.text_edit_focused() {
-            ctx.memory_mut(|m| {
-                if let Some(id) = m.focused() {
-                    m.surrender_focus(id);
-                }
-            });
-        } else if self.settings_open && !self.np_open && (self.settings_page || !self.settings_query.is_empty()) {
-            self.settings_query.clear();
-            self.settings_page = false;
-        } else if self.selection.active {
-            self.selection.clear();
-        } else if self.can_go_back() {
-            self.nav_back(ctx);
-        } else if self.page != Page::Home {
-            self.page = Page::Home;
-            self.page_loaded();
-        } else {
-            crate::android::background();
-        }
-        ctx.request_repaint();
     }
 
     fn nav_forward(&mut self) {
@@ -2819,13 +2775,6 @@ impl eframe::App for App {
         }
         self.occlusion.poll(ctx, frame, shown);
         self.occluded = shown && ctx.input(|i| i.viewport().occluded == Some(true));
-        // Android can end the app any time it's out of sight: saved as it goes.
-        #[cfg(target_os = "android")]
-        if minimized && !self.window_hidden
-            && let Some(long_ago) = std::time::Instant::now().checked_sub(AUTO_SAVE)
-        {
-            self.last_saved = long_ago;
-        }
         self.window_hidden = self.in_tray || minimized || self.occluded;
         self.save_hidden(ctx, frame);
         self.trim_hidden(ctx);
@@ -2931,27 +2880,6 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        // The root ui spans the whole window, under the status bar and the gesture bar.
-        // Under those, the page's color on top and the bar's at the bottom (now playing's
-        // darkest over both), with icons on them that show.
-        #[cfg(target_os = "android")]
-        {
-            let (all, clear) = (ctx.viewport_rect(), ctx.content_rect());
-            let np = theme::anim_bool_timed(&ctx, "np-open", self.np_open && self.current().is_some(), self.look().app.np_open_secs).min(1.0);
-            let light = theme::light() && np < 0.5;
-            let base = shell::base_color(self);
-            ui.painter().rect_filled(all, 0.0, base);
-            let bar = theme::over(theme::panel(0.97), base);
-            ui.painter().rect_filled(all.with_min_y(clear.bottom()), 0.0, theme::lerp_color(bar, base, np));
-            if self.light_bars != Some(light) {
-                self.light_bars = Some(light);
-                crate::android::set_light_bars(light);
-            }
-        }
-        #[cfg(target_os = "android")]
-        let mut safe = ui.new_child(egui::UiBuilder::new().max_rect(ctx.content_rect()));
-        #[cfg(target_os = "android")]
-        let ui = &mut safe;
         // Linux: links asked for this frame are opened with the session's own environment (see `open`).
         let _links = crate::open::DrainLinks(ctx.clone());
         self.shortcuts(&ctx);
@@ -3421,12 +3349,6 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.zoom = ctx.zoom_factor();
-        #[cfg(target_os = "android")]
-        if let Some(insets) = crate::android_insets(ctx.pixels_per_point()) {
-            raw.safe_area_insets = Some(insets);
-        }
-        #[cfg(target_os = "android")]
-        self.system_back(ctx, raw);
         dev::dev_script(ctx, raw);
         if self.focus_mini_active
             && raw.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }))
@@ -3496,9 +3418,7 @@ impl eframe::App for App {
         // A downloaded update installs as the app closes (and relaunches it when the
         // user asked to restart).
         let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
-        // (Not on Android, which installs it when it's asked for.)
-        if !cfg!(target_os = "android")
-            && let Some(u) = &self.updater
+        if let Some(u) = &self.updater
             && (self.restart_for_update || self.auto_update || (self.restart_app && update_ready))
         {
             u.install(self.restart_for_update || self.restart_app);
@@ -3789,12 +3709,6 @@ fn frame_pace(raw: &egui::RawInput, full_rate: bool) {
 
 /// Start this exe again once this process has saved and exited.
 fn relaunch() {
-    #[cfg(target_os = "android")]
-    {
-        crate::android::restart();
-        // The app closing behind this would end it first.
-        std::thread::sleep(Duration::from_secs(3));
-    }
     let Ok(exe) = std::env::current_exe() else { return };
     log::info!("restarting");
     crate::update::start_after_exit(&exe);

@@ -1,8 +1,6 @@
 use crate::monitor::{MonitorHandle as RootMonitorHandle, VideoModeHandle as RootVideoModeHandle};
 use crate::window::Fullscreen as RootFullscreen;
 
-#[cfg(android_platform)]
-mod android;
 #[cfg(ios_platform)]
 mod ios;
 #[cfg(any(x11_platform, wayland_platform))]
@@ -16,8 +14,6 @@ mod web;
 #[cfg(windows_platform)]
 mod windows;
 
-#[cfg(android_platform)]
-use android as platform;
 #[cfg(ios_platform)]
 use ios as platform;
 #[cfg(any(x11_platform, wayland_platform))]
@@ -69,7 +65,6 @@ impl From<Fullscreen> for RootFullscreen {
     not(ios_platform),
     not(windows_platform),
     not(macos_platform),
-    not(android_platform),
     not(x11_platform),
     not(wayland_platform),
     not(web_platform),

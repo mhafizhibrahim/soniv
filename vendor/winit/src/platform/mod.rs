@@ -2,8 +2,6 @@
 //!
 //! Only the modules corresponding to the platform you're compiling to will be available.
 
-#[cfg(any(android_platform, docsrs))]
-pub mod android;
 #[cfg(any(ios_platform, docsrs))]
 pub mod ios;
 #[cfg(any(macos_platform, docsrs))]
@@ -24,7 +22,6 @@ pub mod x11;
 #[cfg(any(
     windows_platform,
     macos_platform,
-    android_platform,
     x11_platform,
     wayland_platform,
     docsrs,
@@ -34,7 +31,6 @@ pub mod run_on_demand;
 #[cfg(any(
     windows_platform,
     macos_platform,
-    android_platform,
     x11_platform,
     wayland_platform,
     docsrs,

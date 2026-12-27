@@ -1,7 +1,5 @@
 //! Save a playlist's track metadata in its original order.
 
-#[cfg(target_os = "android")]
-use crate::nodialog as rfd;
 use std::collections::HashSet;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};

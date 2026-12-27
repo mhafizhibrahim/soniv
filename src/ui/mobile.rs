@@ -16,26 +16,12 @@ const TARGET: f32 = 48.0;
 /// The player under now playing's cover: the song, the seek line, the buttons, the panels.
 pub const PLAYER_H: f32 = 268.0;
 
-/// The keyboard is up: what's typed in needs the room more than the tabs do.
-fn keyboard() -> bool {
-    #[cfg(target_os = "android")]
-    return crate::android_keyboard();
-    #[cfg(not(target_os = "android"))]
-    false
-}
-
 /// The bottom panel's height: the tabs, and the mini player over them with a song loaded.
 pub fn height(app: &App) -> f32 {
-    if keyboard() {
-        return 0.0;
-    }
     NAV_H + if app.current().is_some() { MINI_H } else { 0.0 }
 }
 
 pub fn bar(app: &mut App, ui: &mut Ui) {
-    if keyboard() {
-        return;
-    }
     let full = ui.max_rect();
     let mut tabs = full;
     if let Some(track) = app.current().cloned() {

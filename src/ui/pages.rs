@@ -1,7 +1,5 @@
 //! Page bodies. Every page fades and slides in when navigated to.
 
-#[cfg(target_os = "android")]
-use crate::nodialog as rfd;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
@@ -2503,12 +2501,6 @@ impl SettingsTab {
         Self::About,
     ];
 
-    /// What Android has nothing of: other windows, a desktop icon to change, a Discord app
-    /// to talk to, a keyboard.
-    fn desktop_only(self) -> bool {
-        cfg!(target_os = "android") && matches!(self, Self::Mini | Self::AppIcon | Self::Discord | Self::Shortcuts)
-    }
-
     /// The categories under their group's heading.
     fn groups() -> [(&'static str, &'static [Self]); 4] {
         use SettingsTab::*;
@@ -2845,7 +2837,7 @@ fn settings_body(app: &mut App, ui: &mut Ui, rect: Rect) {
         egui::Frame::new().inner_margin(egui::Margin { left: side, right: side, top: 0, bottom: 0 }).show(ui, |ui| {
             ui.set_width(col);
             if filtering() {
-                for tab in SettingsTab::ALL.into_iter().filter(|t| !t.desktop_only()) {
+                for tab in SettingsTab::ALL {
                     FILTER.with_borrow_mut(|f| f.tab = tab.label());
                     settings_tab(app, ui, tab);
                 }
@@ -2982,7 +2974,7 @@ fn settings_nav(app: &mut App, ui: &mut Ui, chevrons: bool) {
         for (i, (group, tabs)) in SettingsTab::groups().into_iter().enumerate() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), if i == 0 { 24.0 } else { 34.0 }), Sense::hover());
             ui.painter().text(pos2(rect.left() + 10.0, rect.bottom() - 7.0), Align2::LEFT_BOTTOM, group, theme::semibold(12.0), theme::text_faint());
-            for &tab in tabs.iter().filter(|t| !t.desktop_only()) {
+            for &tab in tabs {
                 let selected = !chevrons && !filtering() && tab == app.settings_tab;
                 if settings_nav_row(ui, tab, selected, chevrons, accent).clicked() {
                     pick = Some(tab);
@@ -3048,7 +3040,7 @@ fn settings_search(app: &mut App, ui: &mut Ui) {
             app.settings_query.clear();
             edit.request_focus();
         }
-    } else if !edit.has_focus() && !cfg!(target_os = "android") {
+    } else if !edit.has_focus() {
         // `/` goes to the search box, as on the web.
         let key = Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), vec2(18.0, 18.0));
         ui.painter().rect_stroke(key, theme::corner(4.0), egui::Stroke::new(1.0, theme::glass(0.16)), egui::StrokeKind::Inside);
@@ -3699,10 +3691,6 @@ fn settings_downloads(app: &mut App, ui: &mut Ui) {
     settings_section(ui, tr!("settings-downloads"), None, Some(tr!("settings-downloads-note")), |ui| {
         let folder = crate::downloads::folder().display().to_string();
         setting_row(ui, tr!("settings-download-folder"), Some(&folder), |ui| {
-            // Android's folder is the app's own, and other apps don't show it.
-            if cfg!(target_os = "android") {
-                return;
-            }
             if pill(ui, tr!("settings-change"), None, false).clicked() {
                 crate::downloads::pick_folder(ui.ctx());
             }
@@ -4236,13 +4224,10 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
             toggle(ui, &mut app.quality_badge, tr!("settings-quality-badge"));
         });
         divider(ui);
-        // A phone's box takes the row's width.
-        if !cfg!(target_os = "android") {
-            setting_row(ui, tr!("settings-centered-search-bar"), Some(tr!("settings-centered-search-bar-desc")), |ui| {
-                toggle(ui, &mut app.centered_search_bar, tr!("settings-centered-search-bar"));
-            });
-            divider(ui);
-        }
+        setting_row(ui, tr!("settings-centered-search-bar"), Some(tr!("settings-centered-search-bar-desc")), |ui| {
+            toggle(ui, &mut app.centered_search_bar, tr!("settings-centered-search-bar"));
+        });
+        divider(ui);
         setting_row(ui, tr!("settings-artist-column"), Some(tr!("settings-artist-column-desc")), |ui| {
             toggle(ui, &mut app.artist_column, tr!("settings-artist-column"));
         });
@@ -4594,29 +4579,26 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
             });
         });
         divider(ui);
-        // Nor is there a tray on Android.
-        if !cfg!(target_os = "android") {
-            // On some Linux desktops a click on the icon opens its menu.
-            let how = if cfg!(target_os = "linux") {
-                tr!("settings-close-to-tray-desc-linux")
-            } else {
-                tr!("settings-close-to-tray-desc")
-            };
-            setting_row(ui, tr!("settings-close-to-tray"), Some(how), |ui| {
-                toggle(ui, &mut app.close_to_tray, tr!("settings-close-to-tray"));
+        // On some Linux desktops a click on the icon opens its menu.
+        let how = if cfg!(target_os = "linux") {
+            tr!("settings-close-to-tray-desc-linux")
+        } else {
+            tr!("settings-close-to-tray-desc")
+        };
+        setting_row(ui, tr!("settings-close-to-tray"), Some(how), |ui| {
+            toggle(ui, &mut app.close_to_tray, tr!("settings-close-to-tray"));
+        });
+        // On, with nowhere to put the icon (Linux): the same reason, while that lasts.
+        let no_tray = app.tray.is_some() && !app.tray_visible();
+        if let Some(e) = app.tray_error.as_deref().or(no_tray.then(|| tr!("settings-tray-no-host"))) {
+            ui.label(RichText::new(e).font(theme::regular(12.5)).color(theme::RED));
+            ui.add_space(8.0);
+        }
+        if app.close_to_tray {
+            divider(ui);
+            setting_row(ui, tr!("settings-tray-click-plays"), Some(tr!("settings-tray-click-plays-desc")), |ui| {
+                toggle(ui, &mut app.tray_click_plays, tr!("settings-tray-click-plays"));
             });
-            // On, with nowhere to put the icon (Linux): the same reason, while that lasts.
-            let no_tray = app.tray.is_some() && !app.tray_visible();
-            if let Some(e) = app.tray_error.as_deref().or(no_tray.then(|| tr!("settings-tray-no-host"))) {
-                ui.label(RichText::new(e).font(theme::regular(12.5)).color(theme::RED));
-                ui.add_space(8.0);
-            }
-            if app.close_to_tray {
-                divider(ui);
-                setting_row(ui, tr!("settings-tray-click-plays"), Some(tr!("settings-tray-click-plays-desc")), |ui| {
-                    toggle(ui, &mut app.tray_click_plays, tr!("settings-tray-click-plays"));
-                });
-            }
         }
         if crate::autostart::supported() {
             use crate::autostart::Start;
@@ -4666,16 +4648,14 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
                 m.set_enabled(app.media_controls);
             }
         });
-        if !cfg!(target_os = "android") {
-            divider(ui);
-            setting_row(ui, tr!("settings-collapse-sidebar"), Some(tr!("settings-collapse-sidebar-desc")), |ui| {
-                // What shows: a theme that starts as a rail turns the setting around.
-                let mut collapsed = super::shell::is_rail(app);
-                if toggle(ui, &mut collapsed, tr!("settings-collapse-sidebar")).changed() {
-                    app.sidebar_collapsed = !app.sidebar_collapsed;
-                }
-            });
-        }
+        divider(ui);
+        setting_row(ui, tr!("settings-collapse-sidebar"), Some(tr!("settings-collapse-sidebar-desc")), |ui| {
+            // What shows: a theme that starts as a rail turns the setting around.
+            let mut collapsed = super::shell::is_rail(app);
+            if toggle(ui, &mut collapsed, tr!("settings-collapse-sidebar")).changed() {
+                app.sidebar_collapsed = !app.sidebar_collapsed;
+            }
+        });
     });
 }
 
@@ -4702,21 +4682,18 @@ fn settings_advanced(app: &mut App, ui: &mut Ui) {
             });
             divider(ui);
         }
-        // Android's is built with OpenGL alone.
-        if !cfg!(target_os = "android") {
-            let api = crate::renderer::api_name();
-            let title = tr!("settings-draw-with", api = api);
-            let desc = tr!("extra-renderer-desc", api = api);
-            setting_row(ui, &title, Some(&desc), |ui| {
-                if toggle(ui, &mut app.wgpu_renderer, &title).changed() {
-                    use crate::renderer::Renderer;
-                    let r = if app.wgpu_renderer { Renderer::Wgpu } else { Renderer::OpenGl };
-                    if let Err(e) = crate::renderer::save(app.backend.data_dir(), r) {
-                        log::warn!("renderer: couldn't save the setting: {e}");
-                    }
+        let api = crate::renderer::api_name();
+        let title = tr!("settings-draw-with", api = api);
+        let desc = tr!("extra-renderer-desc", api = api);
+        setting_row(ui, &title, Some(&desc), |ui| {
+            if toggle(ui, &mut app.wgpu_renderer, &title).changed() {
+                use crate::renderer::Renderer;
+                let r = if app.wgpu_renderer { Renderer::Wgpu } else { Renderer::OpenGl };
+                if let Err(e) = crate::renderer::save(app.backend.data_dir(), r) {
+                    log::warn!("renderer: couldn't save the setting: {e}");
                 }
-            });
-        }
+            }
+        });
         if cfg!(windows) {
             divider(ui);
             let title = tr!("settings-disable-rtss");
@@ -4729,9 +4706,7 @@ fn settings_advanced(app: &mut App, ui: &mut Ui) {
                 }
             });
         }
-        if !cfg!(target_os = "android") {
-            divider(ui);
-        }
+        divider(ui);
         setting_row(ui, tr!("settings-settings-file"), Some(tr!("settings-settings-file-desc")), |ui| {
             if pill(ui, tr!("settings-import-settings"), None, false).clicked() {
                 app.pick_settings_import(ui.ctx());
@@ -4888,12 +4863,10 @@ fn settings_app_icon(app: &mut App, ui: &mut Ui) {
 fn settings_connections(app: &mut App, ui: &mut Ui) {
     let mut remote_enabled = app.remote_enabled;
     settings_section(ui, tr!("settings-connections"), None, None, |ui| {
-        if !cfg!(target_os = "android") {
-            setting_row(ui, tr!("settings-stream-deck"), Some(tr!("settings-stream-deck-desc")), |ui| {
-                toggle(ui, &mut remote_enabled, tr!("settings-stream-deck"));
-            });
-            divider(ui);
-        }
+        setting_row(ui, tr!("settings-stream-deck"), Some(tr!("settings-stream-deck-desc")), |ui| {
+            toggle(ui, &mut remote_enabled, tr!("settings-stream-deck"));
+        });
+        divider(ui);
         let busy = app.lastfm_busy.load(Ordering::Relaxed);
         let available = crate::lastfm::available();
         let desc = match &app.lastfm_user {
@@ -4973,7 +4946,6 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                 Some(State::Checking) => tr!("settings-checking-for-updates").to_owned(),
                 Some(State::UpToDate) => tr!("settings-up-to-date", version = crate::update::current_version()),
                 Some(State::Downloading { version, percent }) => tr!("settings-update-downloading", version = version.as_str(), percent = *percent),
-                Some(State::Ready { version, .. }) if cfg!(target_os = "android") => tr!("window-update-downloaded", version = version.as_str()),
                 Some(State::Ready { version, .. }) => tr!("settings-update-ready", version = version.as_str()),
                 Some(State::Available { version, .. }) => tr!("settings-update-available", version = version.as_str(), step = crate::update::package_step()),
                 Some(State::RateLimited { until }) => {
@@ -4994,8 +4966,7 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
         });
         divider(ui);
         // A Flatpak gets whichever version Flatpak gives it: there's no channel to pick.
-        // The Android port has only the one.
-        if !crate::update::flatpak() && !cfg!(target_os = "android") {
+        if !crate::update::flatpak() {
             let desc = tr!("extra-channel-release-desc");
             setting_row(ui, tr!("settings-update-channel"), Some(desc), |ui| {
                 ui.add_enabled_ui(installed, |ui| {

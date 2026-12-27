@@ -99,10 +99,7 @@ pub(super) fn tick(app: &mut App, ctx: &egui::Context) {
         return;
     };
     // The card's window shows with the app's in the tray or minimized too.
-    // Not on Android: there is no surface to paint on then, and failing to ends the app.
-    if !cfg!(target_os = "android") {
-        ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
-    }
+    ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
     ctx.request_repaint_after(Duration::from_millis(250));
     let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.1)));
     // Another song, or ours again once the pause has settled: the user's doing.

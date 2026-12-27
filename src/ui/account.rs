@@ -1,7 +1,5 @@
 //! The Google and Spotify sign-in windows, and uploading songs to the account.
 
-#[cfg(target_os = "android")]
-use crate::nodialog as rfd;
 use std::sync::atomic::Ordering;
 
 use crate::backend::Req;

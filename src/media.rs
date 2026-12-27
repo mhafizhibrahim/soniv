@@ -26,7 +26,7 @@ const DRIFT: Duration = Duration::from_secs(1);
 const VOLUME_SETTLE: Duration = Duration::from_millis(500);
 
 /// Linux and the BSDs, where souvlaki goes through MPRIS.
-const MPRIS: bool = cfg!(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))));
+const MPRIS: bool = cfg!(all(unix, not(any(target_os = "macos", target_os = "ios"))));
 
 /// Play and pause from the OS's media controls go straight to the player, the way psst,
 /// spotify-player and festival handle souvlaki's events, rather than waiting for a frame
@@ -231,11 +231,11 @@ impl Media {
         let now = Instant::now();
         // MPRIS widgets count on from the last position by themselves, so a jump goes out
         // with `Seeked`.
-        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
         let jumped = jumped(self.sent.as_ref(), loading, pos, now);
         if let Some(pos) = due(self.sent.as_ref(), self.resend, playing, loading, pos, now) {
             self.send(playing, pos, now);
-            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
             if jumped && let Some(controls) = &mut self.controls {
                 let _ = controls.seeked(pos);
             }
@@ -275,7 +275,7 @@ impl Media {
             return Some(wait);
         }
         self.reported = Some(volume);
-        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
         if let Some(controls) = &mut self.controls {
             let _ = controls.set_volume(volume as f64);
         }
@@ -290,13 +290,13 @@ impl Media {
         }
         let repeat = loop_status(repeat);
         if self.shuffle.replace(shuffle) != Some(shuffle) {
-            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
             if let Some(controls) = &mut self.controls {
                 let _ = controls.set_shuffle(shuffle);
             }
         }
         if self.repeat.replace(repeat) != Some(repeat) {
-            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
             if let Some(controls) = &mut self.controls {
                 let _ = controls.set_loop_status(repeat);
             }
@@ -388,7 +388,7 @@ fn stale(sent: Option<&Sent>, playing: bool, pos: Duration, now: Instant) -> boo
 /// Whether `pos` is away from where the song would be by now (a seek, a skip, a stall, a
 /// song slow to start), not the song going on: what MPRIS's `Seeked` is for. Not while
 /// a song is loading, when the player's position is still the last one's.
-#[cfg(any(test, all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+#[cfg(any(test, all(unix, not(any(target_os = "macos", target_os = "ios")))))]
 fn jumped(sent: Option<&Sent>, loading: bool, pos: Duration, now: Instant) -> bool {
     !loading && sent.is_some_and(|s| pos.abs_diff(s.shown(now)) > DRIFT)
 }

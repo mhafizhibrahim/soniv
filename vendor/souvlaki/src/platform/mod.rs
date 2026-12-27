@@ -9,15 +9,8 @@ mod platform;
 #[path = "macos/mod.rs"]
 mod platform;
 
-#[cfg(all(
-    unix,
-    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
 #[path = "mpris/mod.rs"]
-mod platform;
-
-#[cfg(target_os = "android")]
-#[path = "android/mod.rs"]
 mod platform;
 
 #[cfg(all(
@@ -28,8 +21,7 @@ mod platform;
     not(target_os = "dragonfly"),
     not(target_os = "windows"),
     not(target_os = "macos"),
-    not(target_os = "ios"),
-    not(target_os = "android")
+    not(target_os = "ios")
 ))]
 #[path = "empty/mod.rs"]
 mod platform;
