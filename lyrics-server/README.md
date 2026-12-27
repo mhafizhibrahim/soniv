@@ -293,8 +293,8 @@ Secrets:
 
 | Name | Meaning |
 |---|---|
-| `BL_API_KEY` | The API key the operator gave us. Sent upstream as `x-api-key`. |
-| `INVALIDATE_SECRET` | The second secret the operator gave us: the bearer token their `/invalidate` callbacks send. |
+| `BL_API_KEY` | The partner key issued by the Better Lyrics API operator (email `better-lyrics@boidu.dev` or their Discord). Sent upstream as `x-api-key`. |
+| `INVALIDATE_SECRET` | A random bearer secret you generate and register with the operator together with your `/invalidate` callback URL; they send it on every callback. |
 
 The API key is sent upstream in a plain `x-api-key: <key>` header on `POST /v2/lyrics` (no
 `Bearer` prefix, no `Authorization` header). It is set in `attach_api_key` in `src/lib.rs`. A
@@ -318,17 +318,21 @@ and Node (for `npx`). Wrangler runs the build for you through `worker-build`.
 cd lyrics-server
 npx wrangler login                          # once
 npx wrangler kv namespace create soniv-lyrics # put the returned id in wrangler.jsonc
-npx wrangler secret put BL_API_KEY          # the API key from the operator, sent as x-api-key
-npx wrangler secret put INVALIDATE_SECRET   # the operator's second secret
+npx wrangler secret put BL_API_KEY          # the partner key from the operator, sent as x-api-key
+npx wrangler secret put INVALIDATE_SECRET   # a random secret you also register with the operator
 npx wrangler deploy
 ```
+
+Generate the callback secret yourself (32 random bytes in hex), keep a copy outside the repo, and
+send it to the operator with your callback URL and the `soniv/` User-Agent; they add a partner
+entry with `key`, `callbackUrl` and `callbackSecret` to their `PARTNERS` secret and send you `key`.
 
 A fork deploying its own copy picks its own namespace name and id, and removes or changes the
 `routes` entry before deploying.
 
 The worker (`soniv-lyrics`) comes up at `https://soniv-lyrics.<your-subdomain>.workers.dev`.
 Then send the operator the invalidate URL, `https://<worker>.<subdomain>.workers.dev/invalidate`
-(here `https://soniv-lyrics.<your-subdomain>.workers.dev/invalidate`).
+(or your custom domain, here `https://lyrics.soniv.my.id/invalidate`).
 
 The production deploy also answers at the custom domain `lyrics.soniv.my.id` (the `routes`
 entry in `wrangler.jsonc`), which is the address the app uses. Custom domains are required for
