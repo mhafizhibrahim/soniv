@@ -6,8 +6,9 @@
 //! `results.creditSource` / `results.creditUrl` so the app can link to the real source.
 //!
 //! The chain: [lrc.red](https://lrc.red) (ISRC-indexed TTML, the same root source Better Lyrics
-//! uses) -> [lrcmux](https://api.lrcmux.dev) (Deezer word-level) -> keyless cache hits on
-//! [api.betterlyrics.org](https://api.betterlyrics.org) -> direct KuGou LRC and QQ Music QRC.
+//! uses) -> [lrcmux](https://api.lrcmux.dev) (Deezer, KuGou and YouTube Music, word or line
+//! timing) -> keyless cache hits on [api.betterlyrics.org](https://api.betterlyrics.org) -> direct
+//! KuGou LRC and QQ Music QRC.
 
 use crate::qrc::decode_qrc_hex;
 use crate::Details;
@@ -213,54 +214,189 @@ fn song_query(details: &Details) -> String {
 /// lrc.red's ISRC-indexed TTML: the root source behind Better Lyrics' TTML provider.
 /// One TTML release fills both `golyrics` (Better Lyrics rich/synced) and `binimum`
 /// (BiniLyrics rich/synced), with a link back to lrc.red on each.
+///
+/// lrc.red matches the whole `q` string rather than treating it as separate title and artist
+/// fields, so `"Gurenge LiSA"` can return nothing while `"Gurenge"` has the right release among
+/// its hits. Try the full query first, then the cleaned title alone (and cleaned title + artist),
+/// and only accept a hit that passes the artist/title/duration gate.
 async fn ask_lrc_red(details: &Details, stream: &mut Stream, state: &mut State) {
-    if details.song.as_deref().is_none_or(|s| s.is_empty()) { return }
-    let q = song_query(details);
     let duration = details.duration.as_deref().filter(|d| d.bytes().all(|b| b.is_ascii_digit()));
-    let mut pairs: Vec<(&'static str, &str)> = vec![("q", &q)];
-    if let Some(d) = duration {
-        pairs.push(("duration", d));
-    }
-    let url = format!("{LRC_RED}/api/v1?{}", query(&pairs));
-    let Ok(answer) = get(&url, IDENTIFYING_USER_AGENT).await else { return };
-    state.note(&answer);
-    if answer.status != 200 {
+    for q in lrc_red_queries(details) {
+        let mut pairs: Vec<(&'static str, &str)> = vec![("q", &q), ("limit", "50")];
+        if let Some(d) = duration {
+            pairs.push(("duration", d));
+        }
+        let Ok(answer) = get(&format!("{LRC_RED}/api/v1?{}", query(&pairs)), IDENTIFYING_USER_AGENT).await else { continue };
+        state.note(&answer);
+        if answer.status != 200 {
+            continue;
+        }
+        let Some(results) = parse_json(&answer.body).and_then(|v| v["results"].as_array().cloned()) else { continue };
+        let Some(best) = pick_lrc_red(&results, details) else { continue };
+        let Some(url) = best["lyricsUrl"].as_str().filter(|u| u.starts_with("https://lrc.red/s/")).map(str::to_owned) else { continue };
+        let Ok(ttml) = get(&url, IDENTIFYING_USER_AGENT).await else { continue };
+        state.note(&ttml);
+        if ttml.status != 200 || !valid_ttml(&ttml.body) {
+            continue;
+        }
+        let word = ttml_word_synced(&ttml.body);
+        let mut base = json!({ "lyrics": ttml.body });
+        credit(&mut base, "LRC.RED", LRC_RED);
+        stream.add("golyrics", "golyrics", base);
+        let mut bini = json!({ "lyrics": ttml.body, "timingType": if word { "syllable" } else { "line" } });
+        credit(&mut bini, "LRC.RED", LRC_RED);
+        stream.add("binimum", "binimum", bini);
         return;
     }
-    let Some(results) = parse_json(&answer.body).and_then(|v| v["results"].as_array().cloned()) else { return };
-    let best = pick_lrc_red(&results, details);
-    let Some(url) = best.and_then(|r| r["lyricsUrl"].as_str().filter(|u| u.starts_with("https://lrc.red/s/")).map(str::to_owned)) else { return };
-    let Ok(ttml) = get(&url, IDENTIFYING_USER_AGENT).await else { return };
-    state.note(&ttml);
-    if ttml.status != 200 || !valid_ttml(&ttml.body) {
-        return;
-    }
-    let word = ttml_word_synced(&ttml.body);
-    let mut base = json!({ "lyrics": ttml.body });
-    credit(&mut base, "LRC.RED", LRC_RED);
-    stream.add("golyrics", "golyrics", base);
-    let mut bini = json!({ "lyrics": ttml.body, "timingType": if word { "syllable" } else { "line" } });
-    credit(&mut bini, "LRC.RED", LRC_RED);
-    stream.add("binimum", "binimum", bini);
 }
 
-/// Best lrc.red search hit: word-level first, then title/artist and duration match.
+/// Search strings to try, most specific first, without repeats.
+fn lrc_red_queries(details: &Details) -> Vec<String> {
+    let Some(song) = details.song.as_deref().filter(|s| !s.is_empty()) else { return Vec::new() };
+    let artist = details.artist.as_deref().filter(|a| !a.is_empty());
+    let clean = clean_title(song);
+    let mut out = Vec::new();
+    let mut push = |q: String| {
+        if !q.is_empty() && !out.contains(&q) {
+            out.push(q);
+        }
+    };
+    match artist {
+        Some(a) => {
+            push(song_query(details));
+            push(clean.clone());
+            push(format!("{clean} {}", clean_artist(a)));
+        }
+        None => {
+            push(song.to_owned());
+            push(clean);
+        }
+    }
+    out
+}
+
+/// A video title without the parts that only describe the upload ("(Official Video)", "[4K]",
+/// "| Lyric Video", "Official Audio" at the end), and without a "(feat. …)" guest credit.
+fn clean_title(title: &str) -> String {
+    const VIDEO_WORDS: &[&str] = &[
+        "official", "video", "music", "lyric", "lyrics", "lyrical", "audio", "visualizer", "visualiser",
+        "hd", "4k", "hq", "mv", "clip", "videoclip", "officiel", "full", "song", "with",
+    ];
+    const TRAILING: &[&str] = &[
+        "official music video", "official lyric video", "official video", "official audio",
+        "official visualizer", "music video", "lyric video", "lyrical video", "video song", "full video", "topic",
+    ];
+    let words = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let mut t = title.split(" | ").next().unwrap_or(title).to_owned();
+    // Bracketed parts only about the video or its featured guests ("(Live)" stays).
+    let mut out = String::new();
+    let mut rest = t.as_str();
+    while let Some(open) = rest.find(['(', '[']) {
+        let close = if rest[open..].starts_with('(') { ')' } else { ']' };
+        let Some(len) = rest[open..].find(close) else { break };
+        let inner = &rest[open + 1..open + len];
+        out.push_str(&rest[..open]);
+        let inner_words = inner.to_lowercase();
+        let video_only = inner_words.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).all(|w| VIDEO_WORDS.contains(&w));
+        let inner_norm = words(inner);
+        let guest = ["feat", "ft", "featuring", "with", "prod"].iter().any(|w| inner_norm.starts_with(w));
+        if !(video_only || guest) {
+            out.push_str(&rest[open..=open + len]);
+        }
+        rest = &rest[open + len + 1..];
+    }
+    out.push_str(rest);
+    t = out.trim().to_owned();
+    while let Some(end) = TRAILING.iter().find(|p| t.len() >= p.len() && t.is_char_boundary(t.len() - p.len()) && t[t.len() - p.len()..].eq_ignore_ascii_case(p)) {
+        let cut = t[..t.len() - end.len()].trim_end();
+        // Only cut a trailing phrase after a separator, so "Top of the World" isn't cut on "world".
+        if !cut.is_empty() && (cut.ends_with(')') || cut.ends_with(']') || cut.ends_with('-') || cut.ends_with('|') || cut.chars().last().is_some_and(char::is_whitespace)) {
+            t = cut.trim_end_matches(['-', '|']).trim().to_owned();
+        } else {
+            break;
+        }
+    }
+    if t.is_empty() { title.trim().to_owned() } else { t }
+}
+
+/// "Artist - Topic" (a YouTube channel name) -> "Artist".
+fn clean_artist(artist: &str) -> String {
+    let cut = artist.trim();
+    let without_topic = cut.rsplit_once(" - ").filter(|(_, tail)| tail.trim().eq_ignore_ascii_case("topic")).map_or(cut, |(head, _)| head);
+    let trimmed = without_topic.trim();
+    if trimmed.is_empty() { cut.to_owned() } else { trimmed.to_owned() }
+}
+
+fn norm_name(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Whether two names may be the same release, ignoring punctuation, case and width.
+/// Rejects short substrings ("a" in "Adele") so a title-only search can't grab a cover.
+fn names_match(wanted: &str, found: &str) -> bool {
+    let (w, f) = (norm_name(wanted), norm_name(found));
+    if w.is_empty() || f.is_empty() {
+        return false;
+    }
+    w == f || (w.len() >= 4 && f.len() >= 4 && (w.contains(&f) || f.contains(&w)))
+}
+
+fn artist_matches(wanted: &str, found: &str) -> bool {
+    // lrc.red joins several artists as "A, B & C"; any one of them may be the wanted artist.
+    let found_norm = norm_name(found);
+    let separators = [",", "&", "/", ";", "|", " featuring ", " ft. ", " feat. "];
+    let mut parts = vec![found.to_owned()];
+    for sep in separators {
+        parts = parts.into_iter().flat_map(|p| p.split(sep).map(str::to_owned).collect::<Vec<_>>()).collect();
+    }
+    let wanted_parts = wanted.split(',').map(str::trim).filter(|s| !s.is_empty());
+    wanted_parts.into_iter().any(|w| {
+        let w = norm_name(w);
+        parts.iter().any(|p| names_match(&w, p)) || (!w.is_empty() && w.len() >= 4 && found_norm.contains(&w))
+    })
+}
+
+/// Only accept an lrc.red hit that is really this song: same title and same artist, with a
+/// duration in the same ballpark. Without this a title-only query could serve a cover or a
+/// different song's lyrics. Duration is a loose sanity bound and a scoring signal, not a strict
+/// cutoff: YouTube uploads and edits commonly differ by tens of seconds from the ISRC release.
+fn lrc_red_acceptable(r: &Value, details: &Details) -> bool {
+    if !r["lyricsUrl"].as_str().is_some_and(|u| u.starts_with("https://lrc.red/s/")) {
+        return false;
+    }
+    let title = details.song.as_deref().map(clean_title);
+    if !title.as_deref().zip(r["track_name"].as_str()).is_some_and(|(s, f)| names_match(s, f)) {
+        return false;
+    }
+    if let Some(artist) = details.artist.as_deref().filter(|a| !a.is_empty()) {
+        if !r["artist_name"].as_str().is_some_and(|f| artist_matches(&clean_artist(artist), f)) {
+            return false;
+        }
+    }
+    if let (Some(t), Some(d)) = (details.duration.as_deref().and_then(|d| d.parse::<i64>().ok()), r["duration"].as_i64()) {
+        if (d - t).abs() > 90 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Best acceptable lrc.red search hit: word-level first, then title/artist and duration match.
 fn pick_lrc_red<'a>(results: &'a [Value], details: &Details) -> Option<&'a Value> {
     let target = details.duration.as_deref().and_then(|d| d.parse::<i64>().ok());
-    let norm = |s: &str| s.to_lowercase();
-    let song = details.song.as_deref().map(norm);
-    let artist = details.artist.as_deref().map(norm);
+    let song = details.song.as_deref().map(|s| norm_name(&clean_title(s)));
+    let artist = details.artist.as_deref().map(|a| norm_name(&clean_artist(a)));
     results
         .iter()
-        .filter(|r| r["lyricsUrl"].as_str().is_some_and(|u| u.starts_with("https://lrc.red/s/")))
+        .filter(|r| lrc_red_acceptable(r, details))
         .max_by_key(|r| {
             let mut score = if r["timing_type"].as_str() == Some("word") { 1000 } else { 0 };
             if let (Some(s), Some(name)) = (&song, r["track_name"].as_str()) {
-                let name = norm(name);
+                let name = norm_name(name);
                 if &name == s { score += 40 } else if name.contains(s) || s.contains(&name) { score += 20 }
             }
             if let (Some(a), Some(name)) = (&artist, r["artist_name"].as_str()) {
-                let name = norm(name);
+                let name = norm_name(name);
                 if &name == a { score += 30 } else if name.contains(a) || a.contains(&name) { score += 15 }
             }
             if let (Some(t), Some(d)) = (target, r["duration"].as_i64()) {
@@ -287,11 +423,13 @@ fn ttml_word_synced(ttml: &str) -> bool {
 
 // ------------------------------------------------------------------------- lrcmux
 
-/// lrcmux's Deezer word-level lyrics, converted to TTML so the app reads them as timed lines
-/// with individual word spans.
+/// lrcmux's Deezer / KuGou / YouTube Music lyrics, converted to TTML so the app reads them
+/// as timed lines with individual word spans when available. `level=word` is the highest level
+/// accepted, not strict, so lrcmux falls back to line timing on its own. A plain (`none`) answer
+/// is left for the app's own LRCLib and YouTube plain sources rather than faking timestamps.
 async fn ask_lrcmux(details: &Details, stream: &mut Stream, state: &mut State) {
     let (Some(title), Some(artist)) = (details.song.as_deref(), details.artist.as_deref()) else { return };
-    let mut pairs: Vec<(&'static str, &str)> = vec![("title", title), ("artist", artist), ("level", "word"), ("format", "json"), ("sources", "deezer")];
+    let mut pairs: Vec<(&'static str, &str)> = vec![("title", title), ("artist", artist), ("level", "word"), ("format", "json")];
     if let Some(d) = details.duration.as_deref() {
         pairs.push(("duration", d));
     }
@@ -301,13 +439,26 @@ async fn ask_lrcmux(details: &Details, stream: &mut Stream, state: &mut State) {
     if answer.status != 200 {
         return;
     }
-    let Some(lines) = parse_json(&answer.body).and_then(|v| v["lines"].as_array().cloned()) else { return };
-    let Some(ttml) = lrcmux_ttml(&lines) else { return };
+    let Some(root) = parse_json(&answer.body) else { return };
+    if !matches!(root["meta"]["level"].as_str(), Some("word" | "line")) {
+        return;
+    }
+    let (source, url) = lrcmux_source(&root);
+    let Some(lines) = root["lines"].as_array() else { return };
+    let Some(ttml) = lrcmux_ttml(lines) else { return };
     let mut base = json!({ "lyrics": ttml });
-    credit(&mut base, "Deezer", "https://www.deezer.com");
+    credit(&mut base, source, &url);
     if !stream.add("golyrics", "golyrics", base.clone()) {
-        base["timingType"] = json!("syllable");
+        base["timingType"] = json!(if root["meta"]["level"] == "word" { "syllable" } else { "line" });
         stream.add("binimum", "binimum", base);
+    }
+}
+
+/// The real source lrcmux picked for this song, used for attribution.
+fn lrcmux_source(root: &Value) -> (&str, String) {
+    match root["meta"]["source"]["url"].as_str().filter(|u| u.starts_with("https://")) {
+        Some(url) => (root["meta"]["source"]["name"].as_str().unwrap_or("lrcmux"), url.to_owned()),
+        None => ("Deezer", "https://www.deezer.com".to_owned()),
     }
 }
 
@@ -317,7 +468,8 @@ fn lrcmux_ttml(lines: &[Value]) -> Option<String> {
     let mut count = 0;
     for line in lines {
         let Some(text) = line["text"].as_str().filter(|s| !s.trim().is_empty()) else { continue };
-        let start = line["start"].as_i64().unwrap_or(0);
+        // Plain answers have no timestamps at all: don't turn them into zero-time lines.
+        let start = line["start"].as_i64()?;
         let end = line["end"].as_i64().unwrap_or(start).max(start);
         out.push_str(&format!("<p begin=\"{}\" end=\"{}\">", secs(start), secs(end)));
         if let Some(words) = line["words"].as_array().filter(|w| !w.is_empty()) {
@@ -352,38 +504,52 @@ fn xml_escape(text: &str) -> String {
 
 // ------------------------------------------------------------------------- betterlyrics.org cache
 
-/// Keyless cache hits on `api.betterlyrics.org` (`X-Auth-Mode: cache`). A miss is 401 and simply
-/// leaves that slot for the direct adapters below.
+/// Keyless cache hits on `api.betterlyrics.org` (`X-Auth-Mode: cache`). Its cache key includes
+/// album and duration, so send all four fields when known. A miss is 401 and simply leaves that
+/// slot for the direct adapters below.
 async fn ask_bl_cache(details: &Details, stream: &mut Stream, state: &mut State) {
     let (Some(song), Some(artist)) = (details.song.as_deref(), details.artist.as_deref()) else { return };
-    let qs = query_encoded(&[("s", song.to_owned()), ("a", artist.to_owned())]);
+    let mut pairs = vec![("s", song.to_owned()), ("a", artist.to_owned())];
+    if let Some(album) = &details.album {
+        pairs.push(("al", album.clone()));
+    }
+    if let Some(duration) = details.duration.as_deref().filter(|d| d.bytes().all(|b| b.is_ascii_digit())) {
+        pairs.push(("d", duration.to_owned()));
+    }
+    let qs = query_encoded(&pairs);
     if !stream.has("golyrics") {
-        let Ok(answer) = get(&format!("{BL_PUBLIC}/getLyrics?{qs}"), IDENTIFYING_USER_AGENT).await else { return };
-        state.note(&answer);
-        if let Some(ttml) = (answer.status == 200).then(|| parse_json(&answer.body)).flatten().and_then(|v| v["ttml"].as_str().map(str::to_owned)) {
-            let mut results = json!({ "lyrics": ttml });
-            credit(&mut results, "Better Lyrics", "https://better-lyrics.boidu.dev/");
-            stream.add("golyrics", "golyrics", results);
+        if let Some(root) = bl_cache_get(&format!("{BL_PUBLIC}/getLyrics?{qs}"), state).await {
+            if let Some(ttml) = root["ttml"].as_str() {
+                let mut results = json!({ "lyrics": ttml });
+                credit(&mut results, "Better Lyrics", "https://better-lyrics.boidu.dev/");
+                stream.add("golyrics", "golyrics", results);
+            }
         }
     }
     if !stream.has("qq") {
-        let Ok(answer) = get(&format!("{BL_PUBLIC}/qq/getLyrics?{qs}"), IDENTIFYING_USER_AGENT).await else { return };
-        state.note(&answer);
-        if let Some(content) = (answer.status == 200).then(|| parse_json(&answer.body)).flatten().and_then(|v| v["lyrics"].as_str().map(str::to_owned)) {
-            let mut results = json!({ "lyrics": wrapped_lyrics(&content) });
-            credit(&mut results, "QQ Music", QQ_ORIGIN);
-            stream.add("qq", "qq", results);
+        if let Some(root) = bl_cache_get(&format!("{BL_PUBLIC}/qq/getLyrics?{qs}"), state).await {
+            if let Some(content) = root["lyrics"].as_str() {
+                let mut results = json!({ "lyrics": wrapped_lyrics(content) });
+                credit(&mut results, "QQ Music", QQ_ORIGIN);
+                stream.add("qq", "qq", results);
+            }
         }
     }
     if !stream.has("kugou") {
-        let Ok(answer) = get(&format!("{BL_PUBLIC}/kugou/getLyrics?{qs}"), IDENTIFYING_USER_AGENT).await else { return };
-        state.note(&answer);
-        if let Some(content) = (answer.status == 200).then(|| parse_json(&answer.body)).flatten().and_then(|v| v["lyrics"].as_str().map(str::to_owned)) {
-            let mut results = json!({ "lyrics": wrapped_lyrics(&content) });
-            credit(&mut results, "KuGou", KUGOUSONG_ORIGIN);
-            stream.add("kugou", "kugou", results);
+        if let Some(root) = bl_cache_get(&format!("{BL_PUBLIC}/kugou/getLyrics?{qs}"), state).await {
+            if let Some(content) = root["lyrics"].as_str() {
+                let mut results = json!({ "lyrics": wrapped_lyrics(content) });
+                credit(&mut results, "KuGou", KUGOUSONG_ORIGIN);
+                stream.add("kugou", "kugou", results);
+            }
         }
     }
+}
+
+async fn bl_cache_get(url: &str, state: &mut State) -> Option<Value> {
+    let answer = get(url, IDENTIFYING_USER_AGENT).await.ok()?;
+    state.note(&answer);
+    (answer.status == 200).then(|| parse_json(&answer.body)).flatten()
 }
 
 // ------------------------------------------------------------------------- direct KuGou
@@ -693,5 +859,70 @@ mod tests {
     fn lyrics_are_wrapped_for_from_stream() {
         let s = wrapped_lyrics("[00:01.00]hi");
         assert_eq!(parse_json(&s).unwrap()["lyrics"], "[00:01.00]hi");
+    }
+
+    #[test]
+    fn clean_title_strips_video_markers_but_keeps_versions() {
+        assert_eq!(clean_title("Blinding Lights (Official Video)"), "Blinding Lights");
+        assert_eq!(clean_title("Gurenge [4K] | Lyric Video"), "Gurenge");
+        assert_eq!(clean_title("Shape of You - Official Audio"), "Shape of You");
+        assert_eq!(clean_title("Song (feat. Someone)"), "Song");
+        assert_eq!(clean_title("Bohemian Rhapsody (Live)"), "Bohemian Rhapsody (Live)");
+        assert_eq!(clean_artist("The Weeknd - Topic"), "The Weeknd");
+    }
+
+    #[test]
+    fn lrc_red_queries_try_full_then_title_only_without_repeats() {
+        let d = details(&[("song", "Gurenge (Official Video)"), ("artist", "LiSA")]);
+        assert_eq!(lrc_red_queries(&d), ["Gurenge (Official Video) LiSA", "Gurenge", "Gurenge LiSA"]);
+        let d = details(&[("song", "Gurenge"), ("artist", "LiSA")]);
+        assert_eq!(lrc_red_queries(&d), ["Gurenge LiSA", "Gurenge"]);
+    }
+
+    #[test]
+    fn artist_and_title_matching_rejects_covers_and_short_substrings() {
+        assert!(artist_matches("The Weeknd", "The Weeknd, ROSALÍA"));
+        assert!(artist_matches("LiSA", "LiSA"));
+        assert!(artist_matches("Adele", "Adele - Topic"));
+        assert!(!artist_matches("LiSA", "Ayu Brazil"));
+        assert!(!artist_matches("A", "Adele"));
+        assert!(names_match("Blinding Lights", "Blinding Lights (Remix)"));
+        let d = details(&[("song", "Gurenge"), ("artist", "LiSA")]);
+        let wrong = json!({ "track_name": "Gurenge (De \"Lisa\")", "artist_name": "Ayu Brazil", "duration": 234, "lyricsUrl": "https://lrc.red/s/A.ttml" });
+        assert!(!lrc_red_acceptable(&wrong, &d));
+    }
+
+    #[test]
+    fn lrc_red_gate_rejects_wrong_artist_duration_and_url() {
+        let d = details(&[("song", "Blinding Lights"), ("artist", "The Weeknd"), ("duration", "200")]);
+        let ok = json!({ "track_name": "Blinding Lights", "artist_name": "The Weeknd", "duration": 200, "timing_type": "word", "lyricsUrl": "https://lrc.red/s/US.ttml" });
+        assert!(lrc_red_acceptable(&ok, &d));
+        let mut cover = ok.clone();
+        cover["artist_name"] = json!("Cover Band");
+        assert!(!lrc_red_acceptable(&cover, &d));
+        let mut edit = ok.clone();
+        edit["duration"] = json!(216);
+        assert!(lrc_red_acceptable(&edit, &d));
+        let mut length = ok.clone();
+        length["duration"] = json!(600);
+        assert!(!lrc_red_acceptable(&length, &d));
+        let mut foreign = ok;
+        foreign["lyricsUrl"] = json!("https://evil.example/x.ttml");
+        assert!(!lrc_red_acceptable(&foreign, &d));
+    }
+
+    #[test]
+    fn lrcmux_credits_actual_source_and_skips_untimed_lines() {
+        let root = json!({
+            "meta": { "level": "word", "source": { "id": "kugou", "name": "KuGou", "url": "https://kugou.com" } },
+            "lines": [{ "text": "強", "start": 1000, "end": 2000, "words": [{ "text": "強", "start": 1000, "end": 2000 }] }]
+        });
+        let (name, url) = lrcmux_source(&root);
+        assert_eq!((name, url.as_str()), ("KuGou", "https://kugou.com"));
+        let ttml = lrcmux_ttml(root["lines"].as_array().unwrap()).unwrap();
+        assert!(ttml.contains("<p begin=\"1.000s\" end=\"2.000s\">"));
+        assert!(ttml.contains("<span begin=\"1.000s\" end=\"2.000s\">強</span>"));
+        let plain = json!([{ "text": "no timestamps" }]);
+        assert!(lrcmux_ttml(plain.as_array().unwrap()).is_none());
     }
 }

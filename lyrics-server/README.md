@@ -24,20 +24,26 @@ It is a separate worker from the Jam relay (`server/`), so the two deploy and fa
 a higher-priority source (`Stream::add` fills each slot once, so a lower-priority source can't
 overwrite a better one):
 
-1. **[lrc.red](https://lrc.red)** (`GET /api/v1?q=...&duration=...`, then `GET /s/*.ttml`): the
-   ISRC-indexed TTML collection behind Better Lyrics' TTML provider, including per-word timing on
-   many tracks. One TTML release fills `golyrics` (`BLyricsRich` or `BLyricsSynced`) and `binimum`
-   (`BinimumRich` when the TTML has word-level spans, else `BinimumSynced`). Credit: `LRC.RED` /
-   `https://lrc.red`.
-2. **[lrcmux](https://api.lrcmux.dev)** Deezer source: word-level lyrics converted to TTML, filling
-   any `golyrics` / `binimum` slot lrc.red left empty. Credit: `Deezer` /
-   `https://www.deezer.com`. Its public limit is 60 requests per minute per IP with up to 10
-   concurrent requests; `Retry-After` on a 429 is passed on (capped at 3600 seconds).
+1. **[lrc.red](https://lrc.red)** (`GET /api/v1?q=...&duration=...&limit=50`, then
+   `GET /s/*.ttml`): the ISRC-indexed TTML collection behind Better Lyrics' TTML provider, including
+   per-word timing on many tracks. Because lrc.red matches the whole `q` string rather than separate
+   title and artist fields, the worker tries the full query first, then the cleaned title alone and
+   cleaned title + artist, and only accepts a hit whose title, artist and duration match (so a
+   title-only search can't serve a cover). One TTML release fills `golyrics` (`BLyricsRich` or
+   `BLyricsSynced`) and `binimum` (`BinimumRich` when the TTML has word-level spans, else
+   `BinimumSynced`). Credit: `LRC.RED` / `https://lrc.red`.
+2. **[lrcmux](https://api.lrcmux.dev)** (`GET /get?title=...&artist=...&level=word&format=json`):
+   word- or line-level lyrics from any of its sources (Deezer, KuGou, YouTube Music), converted to
+   TTML and filling any `golyrics` / `binimum` slot lrc.red left empty. Plain (`level=none`) answers
+   have no timestamps and are left to the app's LRCLib and YouTube plain sources. Credit comes from
+   `meta.source` (`Deezer`, `KuGou`, etc.). Its public limit is 60 requests per minute per IP with
+   up to 10 concurrent requests; `Retry-After` on a 429 is passed on (capped at 3600 seconds).
 3. **[api.betterlyrics.org](https://api.betterlyrics.org)** keyless cache hits (`getLyrics`,
    `qq/getLyrics`, `kugou/getLyrics`): the public instance only answers when it already has the
    track cached (`X-Auth-Mode: cache`, `X-Cache-Status: HIT`); misses are 404/401 and are ignored.
-   Credit: `Better Lyrics` / `https://better-lyrics.boidu.dev/`, plus `QQ Music` or `KuGou` where
-   the cached payload names them.
+   Its cache key includes album and duration, so all four fields are sent when known. Credit:
+   `Better Lyrics` / `https://better-lyrics.boidu.dev/`, plus `QQ Music` or `KuGou` where the cached
+   payload names them.
 4. **KuGou's public search/download endpoints** (`msearchcdn.kugou.com`, `krcs.kugou.com`): LRC
    text for the `kugou` slot (`LegatoSynced`). Credit: `KuGou` / `https://www.kugou.com`.
 5. **QQ Music's public endpoint** (`u.y.qq.com/cgi-bin/musics.fcg`, `zzc` SHA-1 signature): QRC
