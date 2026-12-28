@@ -6478,7 +6478,7 @@ mod saved_lyrics_tests {
     use std::time::Duration;
 
     fn set(provider: Provider, unison: Option<UnisonCredit>) -> LyricsSet {
-        let l = Lyrics { lines: vec![], sync: Sync::Line, provider, language: None, songwriters: vec![], unison };
+        let l = Lyrics { lines: vec![], sync: Sync::Line, provider, language: None, songwriters: vec![], unison, credit: None };
         LyricsSet { sources: vec![l], ..Default::default() }
     }
 

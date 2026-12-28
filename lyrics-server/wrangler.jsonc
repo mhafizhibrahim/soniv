@@ -3,8 +3,8 @@
 	"main": "build/worker/shim.mjs",
 	"compatibility_date": "2026-09-01",
 	"workers_dev": true,
-	// The production deploy also answers at this custom domain. Older app versions and the upstream's
-	// /invalidate callback still use the workers.dev URL, so that stays on. A fork removes or changes this.
+	// The production deploy answers at this custom domain, which the app uses. The workers.dev URL
+	// stays on as a fallback (older app versions may still point at it). A fork removes or changes this.
 	"routes": [
 		{
 			"pattern": "lyrics.soniv.my.id",
@@ -27,7 +27,7 @@
 			"remote": true
 		}
 	],
-	// Per-IP limits. MISS_LIMIT: cache misses (the only requests that cost the upstream anything).
+	// Per-IP limits. MISS_LIMIT: cache misses (the only requests that call public lyric providers).
 	// ALL_LIMIT: every POST /v2/lyrics, hits included, so one machine can't run up Worker and storage costs.
 	"ratelimits": [
 		{
@@ -48,7 +48,6 @@
 		}
 	],
 	"vars": {
-		"UPSTREAM": "https://lyrics.api.dacubeking.com",
 		// Seconds KV keeps found lyrics (its `expiration_ttl`; at least 60). A confirmed "no lyrics"
 		// never goes to KV, only to the memory and edge caches below, for at most 1800 seconds.
 		"CACHE_TTL_SECS": "2592000",
@@ -61,9 +60,9 @@
 		// so other locations may serve the old answer this long.
 		"EDGE_TTL_SECS": "3600"
 	},
-	// Secrets, set with `npx wrangler secret put` (never put them in this file):
-	// BL_API_KEY (the upstream API key, sent as `x-api-key`) and
-	// INVALIDATE_SECRET (the bearer secret the upstream's /invalidate callbacks must send).
+	// Secret, set with `npx wrangler secret put` (never put it in this file):
+	// INVALIDATE_SECRET (the bearer secret POST /invalidate requires).
+	// No API key is needed: all lyric sources are keyless public endpoints.
 	// Console logs on; the per-request invocation logs (which carry request metadata) off.
 	"observability": {
 		"enabled": true,

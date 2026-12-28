@@ -15,7 +15,7 @@ const DIRS: &[&str] = &[
     "translations",
     // Lyrics fetched for songs, kept so a replay or restart doesn't ask again.
     "lyrics_cache",
-    // The browser profile the lyrics check runs in (its token, `lyrics_jwt`, stays).
+    // Leftover browser profile from the old Turnstile lyrics check, cleared if still there.
     "webview-lyrics",
     // Downloaded updates: an installer, an unpacked build, the last install's log.
     "updates",
@@ -33,8 +33,7 @@ pub fn size(data_dir: &Path) -> u64 {
     DIRS.iter().map(|d| dir_size(&data_dir.join(d))).sum()
 }
 
-/// Delete the cache, keeping downloaded updates when `keep_updates`. Files in use (the
-/// lyrics check's window, if it's open) are skipped. Returns the bytes freed.
+/// Delete the cache, keeping downloaded updates when `keep_updates`. Returns the bytes freed.
 pub fn clear(data_dir: &Path, keep_updates: bool) -> u64 {
     // Songs finishing now aren't written back after it.
     crate::audio_cache::bump_epoch(data_dir);
@@ -252,7 +251,6 @@ mod tests {
             ("lyrics/song.lrc", 7),
             ("webview/Cookies", 9),
             ("app.ron", 3),
-            ("lyrics_jwt", 2),
         ] {
             let p = dir.join(path);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -265,7 +263,7 @@ mod tests {
         assert!(!dir.join("webview-lyrics/EBWebView").exists());
         assert_eq!(clear(&dir, false), 1000);
         assert_eq!(size(&dir), 0);
-        for kept in ["lyrics/song.lrc", "webview/Cookies", "app.ron", "lyrics_jwt"] {
+        for kept in ["lyrics/song.lrc", "webview/Cookies", "app.ron"] {
             assert!(dir.join(kept).exists(), "{kept}");
         }
         let _ = std::fs::remove_dir_all(&dir);

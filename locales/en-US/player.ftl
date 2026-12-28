@@ -44,6 +44,7 @@ player-only-lyrics-source = Lyrics source · only one found
 player-lyrics-source-name = Lyrics source: { $name }
 player-lyrics-original-retimed = Timed from the original
 player-lyrics-from-unison = Lyrics from Unison
+player-lyrics-from-source = Lyrics from { $source }
 player-lyrics-submitted-by = submitted by { $name }
 # Under the lyrics, who wrote the song.
 player-lyrics-written-by = Written by { $name }

@@ -977,7 +977,8 @@ fn lyrics_result_row(ui: &mut Ui, idx: usize, lyrics: &crate::lyrics::Lyrics) ->
     let sync = lyrics.provider.sync();
     let dot_x = rect.left() + pad + name_w + 10.0;
     ui.painter().circle_filled(pos2(dot_x, top_y), 3.0, super::nowplaying::sync_color(sync));
-    let meta = format!("{} · {}", super::nowplaying::sync_label(sync), crate::tr!("dialog-lyrics-lines", count = count));
+    let credit = lyrics.credit.as_ref().map(|c| format!(" · {}", crate::tr!("player-lyrics-from-source", source = c.source.as_str()))).unwrap_or_default();
+    let meta = format!("{} · {}{credit}", super::nowplaying::sync_label(sync), crate::tr!("dialog-lyrics-lines", count = count));
     let meta_x = dot_x + 8.0;
     let meta_w = (rect.right() - pad - meta_x).max(0.0);
     let meta_g = widgets::galley(ui, &meta, theme::regular(12.0), theme::text_dim(), meta_w);

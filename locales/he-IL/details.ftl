@@ -9,7 +9,6 @@ nav-quick-picks = בחירות מהירות
 nav-mood-genres = מצבי רוח וז'אנרים
 nav-your-mixes = המיקסים שלך
 login-youtube = התחברות ל-YouTube Music
-login-lyrics = מאמתים גישה למילים
 login-failed = חלון ההתחברות נכשל: { $error }
 login-spotify-failed = חלון ההתחברות ל-Spotify נכשל: { $error }
 # The sign-in window's Edit menu on macOS, which holds Cut, Copy, Paste and Select All.

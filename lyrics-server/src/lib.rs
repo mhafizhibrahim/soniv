@@ -1,6 +1,8 @@
-//! soniv lyrics proxy. Sits in front of the Better Lyrics API: clients call this
-//! worker, which answers from its caches (memory, the edge, and a KV namespace) and only calls
-//! the API on a miss. See README.md.
+//! soniv lyrics proxy. Answers `/v2/lyrics` from its caches (memory, the edge, and a KV
+//! namespace) and asks keyless public sources on a miss. See README.md.
+
+mod providers;
+mod qrc;
 
 use futures_util::future::join_all;
 use sha2::{Digest, Sha256};
@@ -11,7 +13,6 @@ use worker::url::form_urlencoded;
 use worker::wasm_bindgen::JsCast;
 use worker::*;
 
-const DEFAULT_UPSTREAM: &str = "https://lyrics.api.dacubeking.com";
 const DEFAULT_TTL_SECS: u64 = 30 * 24 * 60 * 60;
 /// How long a Cloudflare location keeps its own copy of found lyrics in the edge cache
 /// (`EDGE_TTL_SECS`). An `/invalidate` only reaches the location it lands on, so this is also
@@ -58,13 +59,8 @@ const STORE_OPS_PER_CALL: usize = 1000;
 /// Longest song length (seconds) whose answer is shared through the cache.
 const MAX_DURATION_SECS: u32 = 7200;
 const DEFAULT_RETRY_AFTER: &str = "60";
-/// The longest wait (seconds) passed on from an upstream `Retry-After`.
+/// The longest wait (seconds) passed on from a provider's `Retry-After`.
 const MAX_RETRY_AFTER_SECS: u64 = 3600;
-/// The upstream only accepts keyed requests whose User-Agent starts with this.
-const USER_AGENT_PREFIX: &str = "soniv/";
-/// Sent upstream when the client's own User-Agent isn't a `soniv/` one.
-const FALLBACK_USER_AGENT: &str = concat!("soniv/lyrics-proxy-", env!("CARGO_PKG_VERSION"), " (+https://github.com/mhafizhibrahim/soniv)");
-const MAX_USER_AGENT_LEN: usize = 200;
 /// Spicy Lyrics' terms allow keeping its lyrics for 30 days from the upstream's fetch of them.
 const SPICY_MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
 
@@ -107,7 +103,7 @@ async fn lyrics(req: &mut Request, env: &Env, ctx: &Context) -> Result<Response>
     };
     let kv = env.kv(KV_BINDING)?;
     let cache_ttl = ttl_var(env, "CACHE_TTL_SECS", DEFAULT_TTL_SECS);
-    // What is keyed, stored and sent upstream is this one canonical form.
+    // What is keyed, stored and sent to the providers is this one canonical form.
     let details = Details::from_fields(&fields);
     let key = cache_key(video_id, &details);
     let mem_max = mem_ttl_var(env);
@@ -178,14 +174,9 @@ async fn lyrics(req: &mut Request, env: &Env, ctx: &Context) -> Result<Response>
         Lookup::Failed => console_log!("lyrics: kv read failed, treated as a miss"),
     }
 
-    // Past this point the request costs the upstream something.
-    let api_key = env.secret("BL_API_KEY").map(|s| s.to_string()).ok().filter(|k| !k.trim().is_empty());
-    let Some(api_key) = api_key else {
-        console_log!("lyrics: error, BL_API_KEY is not set");
-        return Response::error("proxy is not configured", 503);
-    };
-    // Cloudflare always sets this header in production. Without it (local runs) there is
-    // no one to tell apart, and a shared KV namespace would limit everybody together, so skip.
+    // Past this point the request costs the public providers something. Cloudflare always sets
+    // this header in production. Without it (local runs) there is no one to tell apart, and a
+    // shared KV namespace would limit everybody together, so skip.
     if let Some(ip) = req.headers().get("cf-connecting-ip")? {
         if over_limit(env, "MISS_LIMIT", ip).await {
             console_log!("lyrics: limited");
@@ -193,20 +184,10 @@ async fn lyrics(req: &mut Request, env: &Env, ctx: &Context) -> Result<Response>
         }
     }
 
-    let form = upstream_form(&details, video_id);
-    let upstream = env.var("UPSTREAM").map(|v| v.to_string()).unwrap_or_else(|_| DEFAULT_UPSTREAM.to_owned());
-    let user_agent = upstream_user_agent(req.headers().get("user-agent")?.as_deref());
-    let answer = match ask_upstream(&upstream, &api_key, &user_agent, &form).await {
-        Ok(answer) => answer,
-        Err(_) => {
-            console_log!("lyrics: error, upstream unreachable");
-            return bypass(Response::error("upstream unreachable", 502)?);
-        }
+    let text = match providers::ask_providers(&details).await {
+        providers::Answer::Stream(stream) => stream,
+        providers::Answer::RateLimited(wait) => return rate_limited_response(wait.as_deref()),
     };
-    if answer.status != 200 {
-        return failed_upstream(answer);
-    }
-    let text = answer.body;
     let now = now_secs();
     let (kv_ttl, mem_ttl, edge_ttl) = match keep(&text, details.storable(), now, cache_ttl, mem_max, edge_max) {
         Keep::Bypass(why) => {
@@ -746,39 +727,19 @@ fn limited_response() -> Result<Response> {
     Ok(resp)
 }
 
-/// The answer to send for an upstream status other than 200.
-fn failed_upstream(answer: Upstream) -> Result<Response> {
-    match classify_status(answer.status) {
-        StatusOutcome::AuthRejected => {
-            // Our key was refused. Not passed on: the app would take a 403 for an expired
-            // token and run its old token refresh.
-            console_log!("lyrics: error, upstream auth rejected");
-            bypass(Response::error("lyrics service unavailable", 503)?)
-        }
-        StatusOutcome::RateLimited => {
-            console_log!("lyrics: bypass, upstream rate limited");
-            let wait = retry_after_value(answer.retry_after.as_deref());
-            let mut resp = Response::error("too many requests", 429)?;
-            resp.headers_mut().set("retry-after", &wait)?;
-            bypass(resp)
-        }
-        StatusOutcome::Pass(status) => {
-            console_log!("lyrics: bypass, upstream status {status}");
-            let mut resp = Response::ok(answer.body)?.with_status(status);
-            resp.headers_mut().set("content-type", "text/event-stream")?;
-            bypass(resp)
-        }
-        StatusOutcome::BadGateway => {
-            console_log!("lyrics: error, upstream status {}", answer.status);
-            bypass(Response::error("bad answer from upstream", 502)?)
-        }
-    }
+/// Every public provider answered 429: pass on the shortest `Retry-After` they gave.
+fn rate_limited_response(retry_after: Option<&str>) -> Result<Response> {
+    console_log!("lyrics: bypass, providers rate limited");
+    let wait = retry_after_value(retry_after);
+    let mut resp = Response::error("too many requests", 429)?;
+    resp.headers_mut().set("retry-after", &wait)?;
+    bypass(resp)
 }
 
-/// The `Retry-After` to send for an upstream 429: the upstream's own number of seconds,
+/// The `Retry-After` to send for a provider's 429: the provider's own number of seconds,
 /// capped at `MAX_RETRY_AFTER_SECS`, or the default when it is missing or not a number.
-fn retry_after_value(upstream: Option<&str>) -> String {
-    match upstream.and_then(|v| v.trim().parse::<u64>().ok()) {
+fn retry_after_value(provider: Option<&str>) -> String {
+    match provider.and_then(|v| v.trim().parse::<u64>().ok()) {
         Some(secs) => secs.min(MAX_RETRY_AFTER_SECS).to_string(),
         None => DEFAULT_RETRY_AFTER.to_owned(),
     }
@@ -810,34 +771,6 @@ fn sse(body: String, cache: &str) -> Result<Response> {
     resp.headers_mut().set("cache-control", "no-store")?;
     resp.headers_mut().set("x-cache", cache)?;
     Ok(resp)
-}
-
-struct Upstream {
-    status: u16,
-    body: String,
-    retry_after: Option<String>,
-}
-
-async fn ask_upstream(upstream: &str, api_key: &str, user_agent: &str, form: &[(&str, &str)]) -> Result<Upstream> {
-    let headers = Headers::new();
-    headers.set("content-type", "application/x-www-form-urlencoded")?;
-    headers.set("user-agent", user_agent)?;
-    attach_api_key(&headers, api_key)?;
-    let mut init = RequestInit::new();
-    init.with_method(Method::Post).with_headers(headers).with_body(Some(encode_form(form).into()));
-    let url = format!("{}/v2/lyrics", upstream.trim_end_matches('/'));
-    let mut resp = Fetch::Request(Request::new_with_init(&url, &init)?).send().await?;
-    let status = resp.status_code();
-    let retry_after = resp.headers().get("retry-after")?;
-    Ok(Upstream { status, body: resp.text().await?, retry_after })
-}
-
-/// The header that carries the API key upstream: the partner key header of the upstream's
-/// `/v2/lyrics` (plain key, no `Bearer` prefix). No `Authorization` header is sent.
-const API_KEY_HEADER: &str = "x-api-key";
-
-fn attach_api_key(headers: &Headers, api_key: &str) -> Result<()> {
-    headers.set(API_KEY_HEADER, api_key)
 }
 
 /// Seconds since the Unix epoch.
@@ -988,9 +921,9 @@ const KEY_VERSION: &str = "v1";
 /// Joins the key's fields. Canonical text has no control characters, so it never appears in a field.
 const FIELD_SEP: char = '\u{1f}';
 
-/// The song details of a request in the one form that is keyed, stored under and sent upstream.
-/// The stored answer must be a function of exactly what the upstream was asked, so the cache key
-/// and the upstream form are both built from this and never from the raw client strings.
+/// The song details of a request in the one form that is keyed, stored under and sent to the
+/// providers. The stored answer must be a function of exactly what the providers were asked, so
+/// the cache key and their queries are both built from this and never from the raw client strings.
 struct Details {
     /// Trimmed, whitespace and control characters collapsed to single spaces; case kept (the
     /// providers may be case-sensitive). `None` when the client sent no such field.
@@ -1015,9 +948,9 @@ impl Details {
         Details { song: text("song"), artist: text("artist"), album: text("album").filter(|a| !a.is_empty()), duration, duration_plain }
     }
 
-    /// Whether an answer may be stored. The request must have carried what the API needs to
+    /// Whether an answer may be stored. The request must have carried what the providers need to
     /// find the right song: a length from 1 second to 2 hours as plain digits (without it the
-    /// API only finds plain lyrics, as the app's own cache rule says), a song and an artist.
+    /// providers only have partial metadata, as the app's own cache rule says), a song and an artist.
     fn storable(&self) -> bool {
         let named = |v: &Option<String>| v.as_deref().is_some_and(|v| !v.is_empty());
         let seconds = self.duration.as_deref().and_then(|d| d.parse::<u32>().ok());
@@ -1026,10 +959,10 @@ impl Details {
 }
 
 /// The one place the cache key is built: `v1:{videoId}:{sha256 of the canonical details}`.
-/// The upstream picks lyrics by song, artist, album and length (not by video id), and its own
-/// cache is keyed by the same fields. So the key has to be too: with the video alone, one
-/// client's wrong details for a video would be served to every other client. The video id
-/// stays a readable prefix so `/invalidate` can list every entry of a video.
+/// The providers pick lyrics by song, artist and length (not by video id). So the key has to be
+/// too: with the video alone, one client's wrong details for a video would be served to every
+/// other client. The video id stays a readable prefix so `/invalidate` can list every entry of a
+/// video.
 fn cache_key(video_id: &str, details: &Details) -> String {
     let get = |v: &Option<String>| v.clone().unwrap_or_default();
     let parts = [get(&details.song), get(&details.artist), get(&details.album), get(&details.duration)];
@@ -1065,51 +998,6 @@ fn parse_form(body: &[u8]) -> Vec<(String, String)> {
 /// The first value of a field.
 fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
     fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
-}
-
-/// The form sent upstream: the canonical details (the same values the cache key hashes), the
-/// already-checked video id, and `alwaysFetchMetadata` always false, as the app sends it.
-/// Fields the client didn't send, and an empty album, are left out.
-fn upstream_form<'a>(details: &'a Details, video_id: &'a str) -> Vec<(&'static str, &'a str)> {
-    let mut form = vec![("videoId", video_id)];
-    let optional = [("song", &details.song), ("artist", &details.artist), ("duration", &details.duration), ("album", &details.album)];
-    form.extend(optional.into_iter().filter_map(|(name, value)| value.as_deref().map(|v| (name, v))));
-    form.push(("alwaysFetchMetadata", "false"));
-    form
-}
-
-fn encode_form(fields: &[(&str, &str)]) -> String {
-    form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish()
-}
-
-/// What to do with an upstream status other than 200.
-#[derive(Debug, PartialEq)]
-enum StatusOutcome {
-    /// 401 or 403: our API key was refused.
-    AuthRejected,
-    /// 429.
-    RateLimited,
-    /// Another error status, passed on with its body.
-    Pass(u16),
-    /// A status that can't be passed on: one without a body (204, 205, 304) or not an error.
-    BadGateway,
-}
-
-fn classify_status(status: u16) -> StatusOutcome {
-    match status {
-        401 | 403 => StatusOutcome::AuthRejected,
-        429 => StatusOutcome::RateLimited,
-        400..=599 => StatusOutcome::Pass(status),
-        _ => StatusOutcome::BadGateway,
-    }
-}
-
-/// The User-Agent sent upstream: the client's own when it starts with `soniv/` (the upstream
-/// requires that), cleaned up and capped; otherwise the proxy's own.
-fn upstream_user_agent(incoming: Option<&str>) -> String {
-    let cleaned: String = incoming.unwrap_or_default().chars().filter(|c| matches!(c, ' '..='~')).take(MAX_USER_AGENT_LEN).collect();
-    let cleaned = cleaned.trim();
-    if cleaned.starts_with(USER_AGENT_PREFIX) { cleaned.to_owned() } else { FALLBACK_USER_AGENT.to_owned() }
 }
 
 /// What a stream says about Spicy lyrics.
@@ -1202,7 +1090,7 @@ fn events(body: &str) -> impl Iterator<Item = (&str, String)> {
     })
 }
 
-/// Whether a stream is a clean Better Lyrics answer: one with its `metadata` or `done`
+/// Whether a stream is a clean provider answer: one with its `metadata` or `done`
 /// event, and no `error` event. An error or rate-limit payload also comes back as a 200.
 /// (The same rule as `stream_clean` in the app's `src/lyrics.rs`.)
 fn stream_clean(body: &str) -> bool {
@@ -1255,25 +1143,6 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn api_key_goes_in_the_upstream_key_header() {
-        assert_eq!(API_KEY_HEADER, "x-api-key");
-    }
-
-    #[test]
-    fn user_agent_is_forwarded_only_when_it_is_ours() {
-        assert_eq!(upstream_user_agent(Some("soniv/2.0.2 (windows)")), "soniv/2.0.2 (windows)");
-        assert_eq!(upstream_user_agent(Some("  soniv/1.0  ")), "soniv/1.0");
-        assert_eq!(upstream_user_agent(Some("soniv/1.0\r\nx-evil: 1\u{7}")), "soniv/1.0x-evil: 1");
-        assert_eq!(upstream_user_agent(Some("soniv/1.0 \u{e9}")), "soniv/1.0");
-        let long = format!("soniv/{}", "a".repeat(500));
-        assert_eq!(upstream_user_agent(Some(&long)).len(), MAX_USER_AGENT_LEN);
-        for other in [None, Some(""), Some("curl/8"), Some("Mozilla/5.0 soniv/1"), Some("soniv"), Some("SONIV/1"), Some("soniv-lyrics-proxy/0.1.0")] {
-            assert_eq!(upstream_user_agent(other), FALLBACK_USER_AGENT, "{other:?}");
-        }
-        assert!(FALLBACK_USER_AGENT.starts_with("soniv/"));
-    }
 
     fn spicy_stream(fetched_at: &str) -> String {
         format!("event: metadata\ndata: {{}}\n\nevent: provider\ndata: {{\"provider\":\"spicy\",\"results\":{{\"lyrics\":\"<tt/>\",\"timingType\":\"line\",\"attribution\":null,\"fetchedAt\":{fetched_at}}}}}\n\nevent: done\ndata: {{}}\n\n")
@@ -1402,11 +1271,6 @@ mod tests {
         assert_eq!(store_ttl(&unison, NOW, 100), None);
         assert!(!servable(&unison, NOW));
         assert!(!has_unison(LRCLIB));
-    }
-
-    #[test]
-    fn unison_fields_are_never_forwarded() {
-        assert_eq!(sent(b"videoId=abc&song=s&artist=a&duration=200&unison=1&unisonKeyId=k"), "videoId=abc&song=s&artist=a&duration=200&alwaysFetchMetadata=false");
     }
 
     const LRCLIB: &str = "event: metadata\ndata: {\"song\":\"a\"}\n\nevent: result\ndata: {\"provider\":\"lrclib\",\"results\":{\"synced\":\"[00:01.00]hi\",\"plain\":\"\"}}\n\nevent: done\ndata: {}\n\n";
@@ -1952,40 +1816,13 @@ mod tests {
         assert_eq!(parse_invalidate(max.as_bytes()).map(|v| v.len()), Some(500));
     }
 
-    fn sent(body: &[u8]) -> String {
-        let fields = parse_form(body);
-        encode_form(&upstream_form(&Details::from_fields(&fields), field(&fields, "videoId").unwrap_or("abc")))
-    }
-
     #[test]
-    fn form_round_trip_drops_the_token() {
-        let fields = parse_form(b"videoId=abc&song=A+B%26C&token=secret&artist=%C3%A9&junk=1&duration=200&alwaysFetchMetadata=true");
+    fn form_parsing_uses_the_first_value_of_each_field() {
+        let fields = parse_form(b"videoId=abc&song=A+B%26C&token=secret&artist=%C3%A9&song=two");
         assert_eq!(field(&fields, "videoId"), Some("abc"));
         assert_eq!(field(&fields, "song"), Some("A B&C"));
-        assert_eq!(sent(b"videoId=abc&song=A+B%26C&token=secret&artist=%C3%A9&junk=1&duration=200&alwaysFetchMetadata=true"), "videoId=abc&song=A+B%26C&artist=%C3%A9&duration=200&alwaysFetchMetadata=false");
-    }
-
-    #[test]
-    fn upstream_form_sends_one_value_per_field() {
-        assert_eq!(sent(b"videoId=AAA&song=one&videoId=BBB&song=two&artist=x&artist=y&duration=100&duration=200"), "videoId=AAA&song=one&artist=x&duration=100&alwaysFetchMetadata=false");
-    }
-
-    #[test]
-    fn upstream_form_sends_the_canonical_values() {
-        // Whitespace collapsed, case kept, leading zeros stripped, album in the API's order.
-        assert_eq!(
-            sent(b"videoId=abc&song=++Hello%20%20WORLD+&artist=%09The%1FArtist&album=+Big++Album&duration=0215"),
-            "videoId=abc&song=Hello+WORLD&artist=The+Artist&duration=215&album=Big+Album&alwaysFetchMetadata=false"
-        );
-        // An empty album is left out.
-        assert_eq!(sent(b"videoId=abc&song=s&artist=a&album=+%20&duration=0"), "videoId=abc&song=s&artist=a&duration=0&alwaysFetchMetadata=false");
-        // An odd duration is forwarded as sent (trimmed), but never stored.
-        assert_eq!(sent(b"videoId=abc&song=s&artist=a&duration=+2.15e2+"), "videoId=abc&song=s&artist=a&duration=2.15e2&alwaysFetchMetadata=false");
-    }
-
-    #[test]
-    fn missing_fields_are_left_out_but_metadata_is_always_false() {
-        assert_eq!(sent(b"videoId=abc"), "videoId=abc&alwaysFetchMetadata=false");
+        assert_eq!(field(&fields, "artist"), Some("é"));
+        assert_eq!(field(&fields, "album"), None);
     }
 
     fn storable(duration: &str, song: &str, artist: &str) -> bool {
@@ -2037,20 +1874,6 @@ mod tests {
         assert_eq!(retry_after_value(Some("Wed, 21 Oct 2026 07:28:00 GMT")), "60");
         assert_eq!(retry_after_value(Some("-5")), "60");
         assert_eq!(retry_after_value(None), "60");
-    }
-
-    #[test]
-    fn status_mapping() {
-        assert_eq!(classify_status(401), StatusOutcome::AuthRejected);
-        assert_eq!(classify_status(403), StatusOutcome::AuthRejected);
-        assert_eq!(classify_status(429), StatusOutcome::RateLimited);
-        assert_eq!(classify_status(400), StatusOutcome::Pass(400));
-        assert_eq!(classify_status(404), StatusOutcome::Pass(404));
-        assert_eq!(classify_status(500), StatusOutcome::Pass(500));
-        assert_eq!(classify_status(599), StatusOutcome::Pass(599));
-        for status in [100, 201, 204, 205, 206, 304, 302, 399, 600] {
-            assert_eq!(classify_status(status), StatusOutcome::BadGateway, "{status}");
-        }
     }
 
     #[test]

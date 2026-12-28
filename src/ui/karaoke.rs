@@ -1062,20 +1062,20 @@ fn credit_gap(writers: &str, font: &FontId) -> f32 {
     if writers.is_empty() { 0.0 } else { font.size * 0.4 }
 }
 
-/// Unison's credit, a footnote to the songwriters: smaller and lighter than them.
-fn unison_font(writers: &FontId) -> FontId {
+/// The source credit, a footnote to the songwriters: smaller and lighter than them.
+fn credit_font(writers: &FontId) -> FontId {
     theme::regular((writers.size * 0.7).max(11.0))
 }
 
-/// How much dimmer Unison's credit is than the songwriters, till a link in it is hovered.
-const UNISON_DIM: f32 = 0.6;
+/// How much dimmer the source credit is than the songwriters, till a link in it is hovered.
+const CREDIT_DIM: f32 = 0.6;
 
-/// Unison's credit (its terms ask every app for it): "Lyrics from Unison", linked to the
-/// song's page there, and who submitted them, linked to theirs. One row when it fits,
-/// else a row each. Each part with its place under the songwriters and link; the height.
-fn unison_credit(fonts: &mut FontsView<'_>, c: &UnisonCredit, font: &FontId, wrap: f32, align: Align) -> (Vec<CreditPart>, f32) {
-    let font = unison_font(font);
-    let parts: Vec<_> = unison_parts(c).into_iter().map(|(t, url)| (deco_galley(fonts, t, font.clone(), wrap, align), url)).collect();
+/// The lyrics' attribution (Unison and the submitter, and/or the service the proxy found
+/// them on). One row when it fits, else a row each. Each part with its place under the
+/// songwriters and link; the height.
+fn source_credit(fonts: &mut FontsView<'_>, lyrics: &Lyrics, font: &FontId, wrap: f32, align: Align) -> (Vec<CreditPart>, f32) {
+    let font = credit_font(font);
+    let parts: Vec<_> = credit_parts(lyrics).into_iter().map(|(t, url)| (deco_galley(fonts, t, font.clone(), wrap, align), url)).collect();
     let rows = if parts.iter().map(|(g, _)| g.size().x).sum::<f32>() <= wrap { vec![parts] } else { parts.into_iter().filter(|(_, url)| url.is_some()).map(|p| vec![p]).collect() };
     let (mut out, mut y) = (Vec::new(), 0.0);
     for row in rows {
@@ -1096,13 +1096,22 @@ fn unison_credit(fonts: &mut FontsView<'_>, c: &UnisonCredit, font: &FontId, wra
     (out, y)
 }
 
-/// Unison's credit in its parts, each with its link: "Lyrics from Unison", linked to the
-/// song's page there, and who submitted them, linked to theirs. What every view of it shows.
-pub fn unison_parts(c: &UnisonCredit) -> Vec<(String, Option<String>)> {
-    let mut parts = vec![(crate::tr!("player-lyrics-from-unison").to_owned(), Some(c.song_url()))];
-    if let Some((name, key)) = &c.submitter {
-        parts.push((" · ".to_owned(), None));
-        parts.push((crate::tr!("player-lyrics-submitted-by", name = name.as_str()), Some(UnisonCredit::submitter_url(key))));
+/// The lyrics' credit in its parts, each with its link: Unison's song page and submitter,
+/// and the attribution of the service the lyrics proxy found them on. Every view shows this.
+pub fn credit_parts(lyrics: &Lyrics) -> Vec<(String, Option<String>)> {
+    let mut parts = Vec::new();
+    if let Some(c) = &lyrics.unison {
+        parts.push((crate::tr!("player-lyrics-from-unison").to_owned(), Some(c.song_url())));
+        if let Some((name, key)) = &c.submitter {
+            parts.push((" · ".to_owned(), None));
+            parts.push((crate::tr!("player-lyrics-submitted-by", name = name.as_str()), Some(UnisonCredit::submitter_url(key))));
+        }
+    }
+    if let Some(c) = &lyrics.credit {
+        if !parts.is_empty() {
+            parts.push((" · ".to_owned(), None));
+        }
+        parts.push((crate::tr!("player-lyrics-from-source", source = c.source.as_str()).to_owned(), Some(c.url.clone())));
     }
     parts
 }
@@ -1946,11 +1955,12 @@ impl View {
             if let Some((text, font)) = &b.credits {
                 let focus = usize::from(credits_focused);
                 let theme_a = cfg.credits_alpha[focus];
-                // A theme can hide the songwriters, never Unison's credit: that dims as the default theme's.
-                let a = match (theme_a < 0.0, &f.lyrics.unison) {
+                // A theme can hide the songwriters, never the source credit: that dims as the default theme's.
+                let has_credit = f.lyrics.unison.is_some() || f.lyrics.credit.is_some();
+                let a = match (theme_a < 0.0, has_credit) {
                     (false, _) => theme_a,
-                    (true, Some(_)) => [0.2, 0.85][focus],
-                    (true, None) => continue,
+                    (true, true) => [0.2, 0.85][focus],
+                    (true, false) => continue,
                 };
                 let a = theme::anim_song(&ctx, ("lyr-credits", f.key), a, 0.35);
                 // The mini card's own ink (black on a light card); white everywhere else.
@@ -1966,11 +1976,11 @@ impl View {
                     paint_galley(&painter, &g, pos2(at_x, y), &xf, color, atlas);
                     y += g.size().y + credit_gap(text, font);
                 }
-                if let Some(c) = &f.lyrics.unison {
-                    let (parts, _) = ctx.fonts_mut(|fv| unison_credit(fv, c, font, wrap, b.align));
+                if f.lyrics.unison.is_some() || f.lyrics.credit.is_some() {
+                    let (parts, _) = ctx.fonts_mut(|fv| source_credit(fv, f.lyrics, font, wrap, b.align));
                     for (n, (g, at, url)) in parts.iter().enumerate() {
                         let at = pos2(at.x, y + at.y);
-                        let dim = theme::with_alpha(ink, a * UNISON_DIM);
+                        let dim = theme::with_alpha(ink, a * CREDIT_DIM);
                         let r = xf.rect(Rect::from_min_size(at, g.size())).intersect(rect);
                         let Some(url) = url.as_ref().filter(|_| r.is_positive()) else {
                             paint_galley(&painter, g, at, &xf, dim, atlas);
@@ -2395,7 +2405,7 @@ impl View {
                 })
                 .collect()
         });
-        if !lyrics.songwriters.is_empty() || lyrics.unison.is_some() {
+        if !lyrics.songwriters.is_empty() || lyrics.unison.is_some() || lyrics.credit.is_some() {
             let names = &lyrics.songwriters;
             let text = match names.len() {
                 0 => String::new(),
@@ -2406,7 +2416,8 @@ impl View {
             let wrap = width - cfg.size * 0.5;
             let h = ui.ctx().fonts_mut(|fv| {
                 let writers = if text.is_empty() { 0.0 } else { deco_galley(fv, text.clone(), font.clone(), wrap, Align::Left).size().y };
-                writers + lyrics.unison.as_ref().map_or(0.0, |c| credit_gap(&text, &font) + unison_credit(fv, c, &font, wrap, Align::Left).1)
+                let has_credit = lyrics.unison.is_some() || lyrics.credit.is_some();
+                writers + if has_credit { credit_gap(&text, &font) + source_credit(fv, lyrics, &font, wrap, Align::Left).1 } else { 0.0 }
             }) + cfg.credits_margin;
             blocks.push(Block {
                 line: None,
@@ -4246,7 +4257,7 @@ mod tests {
             Line { start: 1000, dur: 800, text: "会いたい".into(), parts: vec![part(1000, "会い"), part(1400, "たい")], ..Default::default() },
             Line { start: 2000, dur: 800, text: "hello".into(), parts: vec![part(2000, "hello")], ..Default::default() },
         ];
-        let lyrics = Lyrics { lines, sync: Sync::Word, provider: Provider::BLyricsRich, language: None, songwriters: vec![], unison: None };
+        let lyrics = Lyrics { lines, sync: Sync::Word, provider: Provider::BLyricsRich, language: None, songwriters: vec![], unison: None, credit: None };
         let extras = crate::translate::Extras { roman: vec![None, Some("ai tai".into()), Some("hello".into())], trans: vec![], lines_hash: 0 };
         let extras = ("v".to_owned(), Provider::BLyricsRich.key().to_owned(), "en".to_owned(), extras);
         let (roman, _) = super::super::nowplaying::decorations(true, false, "en", Some(&extras), "v", &lyrics);
@@ -4279,7 +4290,7 @@ mod tests {
                 Line { text: "夜".into(), romanization: Some("  ".into()), ..Default::default() },
                 Line { instrumental: true, romanization: Some("music".into()), ..Default::default() },
             ],
-            sync: Sync::Line, provider: crate::lyrics::Provider::BLyricsSynced, language: None, songwriters: vec![], unison: None,
+            sync: Sync::Line, provider: crate::lyrics::Provider::BLyricsSynced, language: None, songwriters: vec![], unison: None, credit: None,
         };
         let (roman, _) = super::super::nowplaying::decorations(true, false, "en", None, "v", &lyrics);
         let line = main_line(&lyrics.lines[0], roman[0], true).unwrap();
@@ -4553,7 +4564,7 @@ mod tests {
         let ctx = shot_ctx();
         let words = |at: i32| (0..4).map(|k| Part { start: at + k * 1000, dur: 900, text: format!("word{k} "), bg: false }).collect::<Vec<_>>();
         let lines: Vec<Line> = (0..6).map(|i| Line { start: i * 4000, dur: 3900, text: "word0 word1 word2 word3".into(), parts: words(i * 4000), ..Default::default() }).collect();
-        let lyrics = Lyrics { lines, sync: Sync::Word, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None };
+        let lyrics = Lyrics { lines, sync: Sync::Word, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None, credit: None };
         let style: &'static LyricStyle = Box::leak(Box::new(LyricStyle::default()));
         let mut view = View::default();
         // (frame time, song time, playing) → whether it asked for another frame soon.
@@ -4623,7 +4634,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let run = |lyrics: &Lyrics, ts: &[f64]| run_with_preview(lyrics, ts, false);
-        let lyr = |n: i32| Lyrics { lines: vec![line(1000, n)], sync: Sync::Word, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None };
+        let lyr = |n: i32| Lyrics { lines: vec![line(1000, n)], sync: Sync::Word, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None, credit: None };
         let mut pair = lyr(1);
         pair.lines.push(line(3000, 1));
         let seen = run_with_preview(&pair, &[1.05, 3.05], true);
@@ -4666,7 +4677,7 @@ mod tests {
         let own = Own { size: Some(13.0), padding: Some(0.0), next_line: true, ..Own::default() };
         // The lines shown, the previewed one, and the height asked for, at song time `t`.
         let at = |lines: Vec<Line>, rows: f32, own: Own, t: f64| {
-            let lyrics = Lyrics { lines, sync: Sync::Word, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None };
+            let lyrics = Lyrics { lines, sync: Sync::Word, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None, credit: None };
             let n = lyrics.lines.len();
             let rect = Rect::from_min_size(Pos2::ZERO, vec2(300.0, rows * 13.0 * style.line_height + 13.0));
             let mut view = View::default();
@@ -4707,7 +4718,7 @@ mod tests {
         use egui::{Event, Modifiers, PointerButton, TouchDeviceId, TouchId, TouchPhase};
         let ctx = shot_ctx();
         let lines: Vec<Line> = (0..30).map(|i| Line { start: i * 4000, dur: 3900, text: format!("line {i}"), ..Default::default() }).collect();
-        let lyrics = Lyrics { lines, sync: Sync::Line, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None };
+        let lyrics = Lyrics { lines, sync: Sync::Line, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None, credit: None };
         let style: &'static LyricStyle = Box::leak(Box::new(LyricStyle::default()));
         let mut view = View::default();
         let mut now = 100.0;
@@ -4763,7 +4774,7 @@ mod tests {
         use egui::{Event, Modifiers, PointerButton};
         let ctx = shot_ctx();
         let lines: Vec<Line> = (0..30).map(|i| Line { start: i * 4000, dur: 3900, text: format!("line {i}"), ..Default::default() }).collect();
-        let lyrics = Lyrics { lines, sync: Sync::Line, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None };
+        let lyrics = Lyrics { lines, sync: Sync::Line, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None, credit: None };
         let style: &'static LyricStyle = Box::leak(Box::new(LyricStyle::default()));
         let mut view = View::default();
         let mut now = 100.0;
@@ -5248,7 +5259,7 @@ mod tests {
             Line { start: 2000, dur: 4000, instrumental: true, ..Default::default() },
             Line { start: 6000, dur: 2000, text: "next line".into(), ..Default::default() },
         ];
-        let lyrics = Lyrics { lines, sync: Sync::Line, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None };
+        let lyrics = Lyrics { lines, sync: Sync::Line, provider: crate::lyrics::Provider::BLyricsRich, language: None, songwriters: vec![], unison: None, credit: None };
 
         let shapes_at = |t: f64| {
             let mut view = View::default();

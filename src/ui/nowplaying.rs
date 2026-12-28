@@ -2143,12 +2143,14 @@ fn video_line_pill(app: &App, ui: &Ui, picture: Rect) {
         ui.painter().galley(pill(g.size()), g, Color32::WHITE);
         return;
     }
-    // After the last line, Unison's credit, as the lyrics panel has under it.
-    let Some(c) = &lyrics.unison else { return };
+    // After the last line, the source credit, as the lyrics panel has under it.
+    if lyrics.unison.is_none() && lyrics.credit.is_none() {
+        return;
+    }
     if !lyrics.lines.iter().rev().find(|l| !l.instrumental).is_some_and(|l| t >= l.end()) {
         return;
     }
-    let parts = karaoke::unison_parts(c);
+    let parts = karaoke::credit_parts(lyrics);
     let (color, dim) = (theme::with_alpha(Color32::WHITE, 0.85), theme::with_alpha(Color32::WHITE, 0.55));
     let parts: Vec<_> = parts.into_iter().map(|(text, url)| (widgets::galley(ui, &text, theme::regular(11.0), color, f32::INFINITY), url)).collect();
     let mut at = pill(vec2(parts.iter().map(|(g, _)| g.size().x).sum(), parts[0].0.size().y));
@@ -2626,9 +2628,9 @@ fn plain_lyrics(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyric
             copied = karaoke::copy_menu(&resp, lyrics, i).or(copied);
             ui.add_space(size * 0.25);
         }
-        if let Some(c) = &lyrics.unison {
+        if lyrics.unison.is_some() || lyrics.credit.is_some() {
             ui.add_space(14.0);
-            unison_credit(ui, c);
+            source_credit(ui, lyrics);
         }
         ui.add_space(80.0);
     });
@@ -2643,13 +2645,13 @@ fn copied_toast(app: &mut App, copied: Option<karaoke::Copied>) {
     }
 }
 
-/// Unison's credit under its unsynced lyrics, as the synced view has it: "Lyrics from
-/// Unison" linked to the song there, and who submitted them linked to their page.
-fn unison_credit(ui: &mut Ui, c: &crate::lyrics::UnisonCredit) {
+/// The source credit under the lyrics, as the synced view has it: Unison and the submitter
+/// linked to their pages, and the service the lyrics proxy found them on.
+fn source_credit(ui: &mut Ui, lyrics: &crate::lyrics::Lyrics) {
     let text = |t: String| egui::RichText::new(t).font(theme::regular(11.5)).color(theme::text_faint());
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        for (part, url) in karaoke::unison_parts(c) {
+        for (part, url) in karaoke::credit_parts(lyrics) {
             match url {
                 Some(url) => ui.add(egui::Hyperlink::from_label_and_url(text(part), url)),
                 None => ui.label(text(part)),

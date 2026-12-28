@@ -88,7 +88,7 @@
         { "@type": "Question", "name": "Is soniv an official streaming-service app?", "acceptedAnswer": { "@type": "Answer", "text": "No. soniv is an independent music player built by an independent developer. It connects to online music services, so changes on their side can occasionally affect playback, sign-in or lyrics." } },
         { "@type": "Question", "name": "Do I need a Premium account to use soniv?", "acceptedAnswer": { "@type": "Answer", "text": "No. You can browse, search and play without signing in. Signing in unlocks your home feed, library, likes and history. If your account has Premium, Premium-only songs play natively and everything plays at 256 kbps." } },
         { "@type": "Question", "name": "What platforms does soniv run on?", "acceptedAnswer": { "@type": "Answer", "text": "Windows and Linux. Every release has a Windows installer and Linux builds: a one-line installer, .deb, .rpm, Arch package and AppImage. Both platforms also have a portable download." } },
-        { "@type": "Question", "name": "Where do the synced lyrics come from?", "acceptedAnswer": { "@type": "Answer", "text": "Synced lyrics come from every source the Better Lyrics extension uses, including Better Lyrics, Unison and LRCLib. If one has nothing for a song, the next takes over. Romanization and translations for Japanese, Korean, Chinese and other non-Latin lyrics come from the lyrics when they include them, otherwise from Unison or Google Translate." } },
+        { "@type": "Question", "name": "Where do the synced lyrics come from?", "acceptedAnswer": { "@type": "Answer", "text": "Synced lyrics come from public sources including lrc.red, Deezer, Better Lyrics' public cache, QQ Music, KuGou, LRCLib and Unison, with a link to the source for each song. If one has nothing for a song, the next takes over. Romanization and translations for Japanese, Korean, Chinese and other non-Latin lyrics come from the lyrics when they include them, otherwise from Unison or Google Translate." } },
         { "@type": "Question", "name": "How does soniv update?", "acceptedAnswer": { "@type": "Answer", "text": "The installed app checks GitHub for new releases, downloads them in the background and installs when you close it. You can also restart to update right away, or turn updates off in Settings." } }
       ]
     }
@@ -266,7 +266,7 @@
         <h3>Read along, even when you can't read it.</h3>
         <p>Japanese, Korean, Chinese and other non-Latin lyrics get romanization and a translation in their own rows under every line, filling in word by word as they're sung.</p>
         <ul class="feat__list">
-          <li><b>Every Better Lyrics source,</b> with the next one taking over when a source has nothing.</li>
+          <li><b>Many public lyric sources,</b> with the next one taking over when a source has nothing and a link to the one that provided the lyrics.</li>
           <li><b>Click a line</b> to jump there, or nudge the timing per song.</li>
         </ul>
       </div>
@@ -341,7 +341,7 @@
     <button type="button" role="radio" aria-checked="false" data-style="karaoke"><b>Opacity Karaoke</b><span>semicolonhope</span></button>
     <button type="button" role="radio" aria-checked="false" data-style="spotlight"><b>Spotlight</b><span>boidushya</span></button>
   </div>
-  <p class="fineprint">The demo plays the lyrics of さくら さくら (Sakura Sakura), a traditional Japanese folk song in the public domain. In the app, lyrics come from every source Better Lyrics uses, with the next one taking over when a source has nothing. Translations come from the lyrics when included, otherwise from Unison or Google Translate. Source, romanization, translation and timing controls sit next to Lyrics in the now-playing view.</p>
+  <p class="fineprint">The demo plays the lyrics of さくら さくら (Sakura Sakura), a traditional Japanese folk song in the public domain. In the app, lyrics come from public sources including lrc.red, Deezer, QQ Music, KuGou, LRCLib and Unison, with the next one taking over when a source has nothing and a link to the one that provided them. Translations come from the lyrics when included, otherwise from Unison or Google Translate. Source, romanization, translation and timing controls sit next to Lyrics in the now-playing view.</p>
 </section>
 
 <!-- ============ THEMES ============ -->
@@ -566,7 +566,7 @@
     </svg>
     <div class="beams__col">
       <div class="node" data-node="in"><span class="node__dot"></span><div><b>Music catalog</b><small>innertube API</small></div></div>
-      <div class="node" data-node="in"><span class="node__dot"></span><div><b>Better Lyrics</b><small>every lyrics source</small></div></div>
+      <div class="node" data-node="in"><span class="node__dot"></span><div><b>Lyric sources</b><small>lrc.red, Deezer, QQ, KuGou, LRCLib</small></div></div>
       <div class="node" data-node="in"><span class="node__dot"></span><div><b>Unison + Google</b><small>romaji + translation</small></div></div>
     </div>
     <div class="beams__hub" data-node="hub">
@@ -658,7 +658,7 @@
     <details><summary>Do I need a Premium account?</summary><div class="faq__a"><p>No. You can browse, search and play without signing in. Signing in unlocks your home feed, library, likes and history. If your account has Premium, Premium-only songs play natively and everything plays at 256 kbps.</p></div></details>
     <details><summary>What platforms does it run on?</summary><div class="faq__a"><p>Windows and Linux. Every release has a Windows installer and Linux builds: a one-line installer, .deb, .rpm, Arch package and AppImage. Both platforms also have a portable download.</p></div></details>
     <details><summary>How does signing in work?</summary><div class="faq__a"><p>Open Settings → Sign in with Google. Google's own sign-in page opens in a temporary system webview window (WebView2 on Windows, WebKitGTK on Linux), and the session stays on your computer, in Credential Manager or your keyring. The player itself never runs in a webview.</p></div></details>
-    <details><summary>Where do the lyrics come from?</summary><div class="faq__a"><p>Synced lyrics come from every source the Better Lyrics extension uses: Better Lyrics, Unison, LRCLib and others. If one has nothing for a song, the next takes over. Romanization and translations come from the lyrics when they include them, otherwise from Unison or Google Translate. Machine translations can have rough spots.</p></div></details>
+    <details><summary>Where do the lyrics come from?</summary><div class="faq__a"><p>Synced lyrics come from public sources: lrc.red, Deezer, Better Lyrics' public cache, QQ Music, KuGou, LRCLib and Unison. If one has nothing for a song, the next takes over, and every view links to the source that provided the lyrics. Romanization and translations come from the lyrics when they include them, otherwise from Unison or Google Translate. Machine translations can have rough spots.</p></div></details>
     <details><summary>How does it update?</summary><div class="faq__a"><p>The installed app checks GitHub for new releases, downloads them in the background and installs when you close it. Choose Restart to update to install right away, or turn updates off in Settings → Updates.</p></div></details>
   </div>
 </section>

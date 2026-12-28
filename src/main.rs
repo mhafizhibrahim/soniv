@@ -76,7 +76,6 @@ mod transfer;
 mod translate;
 mod tray;
 mod trim;
-mod turnstile;
 mod tv;
 mod ui;
 mod update;
@@ -121,10 +120,10 @@ fn main() -> eframe::Result {
     }
     // A relaunch: let the copy that started this one finish exiting.
     update::wait_for_predecessor();
-    // Child-process modes for the webview windows (see login.rs / turnstile.rs).
+    // Child-process modes for the sign-in webview window (see login.rs).
     let mut args = std::env::args_os().skip(1);
     if let (Some(flag), Some(dir)) = (args.next(), args.next()) {
-        if flag == login::FLAG || flag == login::SPOTIFY_FLAG || flag == turnstile::FLAG {
+        if flag == login::FLAG || flag == login::SPOTIFY_FLAG {
             // The parent hands its proxy setting down through the environment.
             proxy::init(std::path::Path::new(""));
             let language = args.next().and_then(|arg| arg.into_string().ok());
@@ -136,10 +135,6 @@ fn main() -> eframe::Result {
         }
         if flag == login::SPOTIFY_FLAG {
             login::child_main(login::Site::Spotify, dir.into());
-            return Ok(());
-        }
-        if flag == turnstile::FLAG {
-            turnstile::child_main(dir.into());
             return Ok(());
         }
     }

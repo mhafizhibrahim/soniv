@@ -9,7 +9,6 @@ nav-quick-picks = 快速挑選
 nav-mood-genres = 心情與曲風
 nav-your-mixes = 你的混搭精選
 login-youtube = 登入 YouTube Music
-login-lyrics = 正在驗證歌詞存取權限
 login-failed = 登入視窗失敗：{ $error }
 login-spotify-failed = Spotify 登入視窗失敗：{ $error }
 # The sign-in window's Edit menu on macOS, which holds Cut, Copy, Paste and Select All.

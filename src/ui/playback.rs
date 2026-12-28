@@ -1857,7 +1857,7 @@ mod tests {
         // Japanese, so romanizable, with no translation shipped.
         let lyrics = Lyrics {
             lines: vec![Line { text: "朝".into(), ..Default::default() }],
-            sync: Sync::Line, provider: Provider::BLyricsSynced, language: Some("ja".into()), songwriters: vec![], unison: None,
+            sync: Sync::Line, provider: Provider::BLyricsSynced, language: Some("ja".into()), songwriters: vec![], unison: None, credit: None,
         };
         let key = |id: &str| (id.to_owned(), "blyrics".to_owned(), "en".to_owned());
         let frame = |asked: &mut Option<ExtrasAsked>, id: &str, roman: bool, translate: bool| {
@@ -1910,7 +1910,7 @@ mod tests {
         use crate::lyrics::{Line, Lyrics, Provider, Sync};
         let mut lyrics = Lyrics {
             lines: vec![Line { text: "Bună dimineața".into(), ..Default::default() }],
-            sync: Sync::Line, provider: Provider::BLyricsSynced, language: Some("ro".into()), songwriters: vec![], unison: None,
+            sync: Sync::Line, provider: Provider::BLyricsSynced, language: Some("ro".into()), songwriters: vec![], unison: None, credit: None,
         };
         assert!(super::needs_extras(&lyrics, "en", true, true));
         assert!(!super::needs_extras(&lyrics, "en", true, false));

@@ -2717,7 +2717,7 @@ mod tests {
         {
             use crate::lyrics::{Line, Lyrics, Sync};
             let line = Line { start: 500, dur: 1000, text: "la".into(), ..Default::default() };
-            let set = LyricsSet { sources: vec![Lyrics { lines: vec![line], sync: Sync::Line, provider: Provider::LrclibSynced, language: None, songwriters: vec![], unison: None }], ..Default::default() };
+            let set = LyricsSet { sources: vec![Lyrics { lines: vec![line], sync: Sync::Line, provider: Provider::LrclibSynced, language: None, songwriters: vec![], unison: None, credit: None }], ..Default::default() };
             save_lyrics("m", &set);
             assert_eq!(read_tags(&m).unwrap(), FileTags { lyrics: Some("[00:00.50]la\n[00:01.50]".into()), ..tags });
             let lyrics_become = |want: &str| {
@@ -2801,7 +2801,7 @@ mod tests {
             {
                 use crate::lyrics::{Line, Lyrics, Sync};
                 let line = Line { start: 500, dur: 1000, text: "la".into(), ..Default::default() };
-                let set = LyricsSet { sources: vec![Lyrics { lines: vec![line], sync: Sync::Line, provider: Provider::LrclibSynced, language: None, songwriters: vec![], unison: None }], ..Default::default() };
+                let set = LyricsSet { sources: vec![Lyrics { lines: vec![line], sync: Sync::Line, provider: Provider::LrclibSynced, language: None, songwriters: vec![], unison: None, credit: None }], ..Default::default() };
                 for (id, file) in [("fl", &flac), ("wv", &wav), ("al", &m4a)] {
                     save_lyrics(id, &set);
                     assert_eq!(read_tags(file).unwrap().lyrics.as_deref(), Some("[00:00.50]la\n[00:01.50]"), "{id}");
@@ -3224,7 +3224,7 @@ mod tests {
     #[test]
     fn the_file_gets_the_chosen_sources_lyrics_as_set() {
         use crate::lyrics::{Line, Lyrics, Sync};
-        let lyrics = |provider, text: &str| Lyrics { lines: vec![Line { start: 2000, dur: 1000, text: text.into(), ..Default::default() }], sync: Sync::Line, provider, language: None, songwriters: vec![], unison: None };
+        let lyrics = |provider, text: &str| Lyrics { lines: vec![Line { start: 2000, dur: 1000, text: text.into(), ..Default::default() }], sync: Sync::Line, provider, language: None, songwriters: vec![], unison: None, credit: None };
         let set = LyricsSet { sources: vec![lyrics(Provider::BLyricsRich, "first"), lyrics(Provider::LrclibSynced, "picked")], ..Default::default() };
         let order: Vec<(Provider, bool)> = Provider::ALL.iter().map(|p| (*p, true)).collect();
         let pins = HashMap::from([("v".to_owned(), Provider::LrclibSynced)]);
@@ -3265,7 +3265,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // Not an .m4a, .opus or .mp3: the tag itself is left alone, what's noted is what's checked.
         let (audio, file) = (dir.join("song.webm"), dir.join("v.json"));
-        let lyrics = |provider| Lyrics { lines: vec![Line { start: 0, dur: 1000, text: "la".into(), ..Default::default() }], sync: Sync::Line, provider, language: None, songwriters: vec![], unison: None };
+        let lyrics = |provider| Lyrics { lines: vec![Line { start: 0, dur: 1000, text: "la".into(), ..Default::default() }], sync: Sync::Line, provider, language: None, songwriters: vec![], unison: None, credit: None };
         let set = LyricsSet { sources: vec![lyrics(Provider::BLyricsRich), lyrics(Provider::LrclibSynced)], ..Default::default() };
         let first = |order: [Provider; 2]| move |_: &str, set: &LyricsSet| crate::lyrics::choose(&order.map(|p| (p, true)), &HashMap::new(), "v", set);
         // Saved before the tagged source was noted, a month ago.
@@ -3300,7 +3300,7 @@ mod tests {
         // An .m4a that isn't one: its tag can't be read or written.
         let (audio, file) = (dir.join("song.m4a"), dir.join("v.json"));
         std::fs::write(&audio, b"not an mp4").unwrap();
-        let lyrics = Lyrics { lines: vec![Line { start: 0, dur: 1000, text: "la".into(), ..Default::default() }], sync: Sync::Line, provider: Provider::LrclibSynced, language: None, songwriters: vec![], unison: None };
+        let lyrics = Lyrics { lines: vec![Line { start: 0, dur: 1000, text: "la".into(), ..Default::default() }], sync: Sync::Line, provider: Provider::LrclibSynced, language: None, songwriters: vec![], unison: None, credit: None };
         let set = LyricsSet { sources: vec![lyrics], ..Default::default() };
         std::fs::write(&file, serde_json::to_vec(&set).unwrap()).unwrap();
         let lrclib = |_: &str, _: &LyricsSet| Some(Provider::LrclibSynced);
@@ -3323,7 +3323,7 @@ mod tests {
         let t = Track { id: "o".into(), title: "Song".into(), ..Default::default() };
         tag_opus(&audio, &t, None, false).unwrap();
         let line = |text: &str| Line { start: 0, dur: 1000, text: text.into(), ..Default::default() };
-        let custom = LyricsSet { sources: vec![Lyrics { lines: vec![line("mine")], sync: Sync::None, provider: Provider::LocalPlain, language: None, songwriters: vec![], unison: None }], ..Default::default() };
+        let custom = LyricsSet { sources: vec![Lyrics { lines: vec![line("mine")], sync: Sync::None, provider: Provider::LocalPlain, language: None, songwriters: vec![], unison: None, credit: None }], ..Default::default() };
         let local = |_: &str, _: &LyricsSet| Some(Provider::LocalPlain);
 
         // Custom lyrics set before the download: written to it, file and tag.

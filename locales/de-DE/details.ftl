@@ -9,7 +9,6 @@ nav-quick-picks = Schnellauswahl
 nav-mood-genres = Stimmungen und Genres
 nav-your-mixes = Deine Mixe
 login-youtube = Bei YouTube Music anmelden
-login-lyrics = Liedtextzugriff wird geprüft
 login-failed = Anmeldefenster fehlgeschlagen: { $error }
 login-spotify-failed = Spotify-Anmeldefenster fehlgeschlagen: { $error }
 # The sign-in window's Edit menu on macOS, which holds Cut, Copy, Paste and Select All.

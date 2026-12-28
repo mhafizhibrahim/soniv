@@ -2022,10 +2022,9 @@ fn pill_row(app: &mut App, ui: &mut Ui, rect: Rect, reveal: f32, toast: Option<S
         let mut detail_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         detail_ui.multiply_opacity(details_k);
         let dy = -lyrics_k * 18.0;
-        if let Some(c) = &credit {
-            let links = super::karaoke::unison_parts(c).into_iter().filter_map(|(text, url)| Some((text, url?)));
-            for ((text, url), (y, font, color)) in links.zip([(cy - 17.0, theme::semibold(13.0), theme::text()), (cy + 2.0, theme::regular(11.5), theme::text_dim())]) {
-                credit_link(&detail_ui, pos2(x0, y + dy), &text, &url, font, color, text_w);
+        if let Some(links) = &credit {
+            for ((text, url), (y, font, color)) in links.iter().zip([(cy - 17.0, theme::semibold(13.0), theme::text()), (cy + 2.0, theme::regular(11.5), theme::text_dim())]) {
+                credit_link(&detail_ui, pos2(x0, y + dy), text, url, font, color, text_w);
             }
         } else {
             let track = app.queue.current();
@@ -2094,8 +2093,8 @@ fn pill_row(app: &mut App, ui: &mut Ui, rect: Rect, reveal: f32, toast: Option<S
     }
 }
 
-/// Unison's credit, when it's the pill's turn to show it.
-fn pill_credit(app: &App) -> Option<crate::lyrics::UnisonCredit> {
+/// The source's credit links, when it's the pill's turn to show them.
+fn pill_credit(app: &App) -> Option<Vec<(String, String)>> {
     let (id, set) = app.lyrics.as_ref()?;
     let lyrics = app.lyric_prefs.choose(id, set).and_then(|p| set.get(p))?;
     if lyrics.sync == crate::lyrics::Sync::None {
@@ -2103,15 +2102,19 @@ fn pill_credit(app: &App) -> Option<crate::lyrics::UnisonCredit> {
     }
     let pos = app.audio.status.position_smooth().as_secs_f64() - app.audio.status.lyric_latency().as_secs_f64();
     let off = app.lyric_prefs.offset(id, lyrics.provider, lyrics.sync == crate::lyrics::Sync::Word);
-    credit_due(app, lyrics, pos - off, off).and(lyrics.unison.clone())
+    credit_due(app, lyrics, pos - off, off).map(|_| {
+        super::karaoke::credit_parts(lyrics).into_iter().filter_map(|(text, url)| Some((text, url?))).collect()
+    })
 }
 
-/// Unison asks for its credit under the last line. The mini views show one line at a time,
-/// so it gets its own turn: after the last sung line, or [`CREDIT_SECS`] before the song
-/// ends or crossfades away if that comes first. Some: it's due, with the last line's end.
-/// `t` is lyric time: the position less the lyrics' offset `off`.
+/// The source asks for its credit under the last line. The mini views show one line at a
+/// time, so it gets its own turn: after the last sung line, or [`CREDIT_SECS`] before the
+/// song ends or crossfades away if that comes first. Some: it's due, with the last line's
+/// end. `t` is lyric time: the position less the lyrics' offset `off`.
 fn credit_due(app: &App, lyrics: &crate::lyrics::Lyrics, t: f64, off: f64) -> Option<f64> {
-    lyrics.unison.as_ref().filter(|_| lyrics.provider.is_unison())?;
+    if lyrics.unison.is_none() && lyrics.credit.is_none() {
+        return None;
+    }
     // The renderer's last sung line, so the card's credits block is the one in focus.
     let last = lyrics.lines.iter().rev().find(|l| !l.instrumental)?;
     let (start, end) = (f64::from(last.start) / 1000.0, f64::from(last.end()) / 1000.0);
@@ -2276,8 +2279,9 @@ fn card_lyrics(app: &mut App, ui: &mut Ui, area: Rect, open: f32, now: f64) {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         id.hash(&mut h);
         lyrics.provider.key().hash(&mut h);
-        // A download's submitter arrives after its lyrics.
+        // A download's submitter or a new source credit arrives after its lyrics.
         lyrics.unison.hash(&mut h);
+        lyrics.credit.hash(&mut h);
         app.theme_id.hash(&mut h);
         app.lyric_prefs.look.hash(&mut h);
         // An installed theme replaced by a newer version keeps its id, not its place.
