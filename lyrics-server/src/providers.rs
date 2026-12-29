@@ -239,15 +239,24 @@ async fn ask_lrc_red(details: &Details, stream: &mut Stream, state: &mut State) 
         if ttml.status != 200 || !valid_ttml(&ttml.body) {
             continue;
         }
-        let word = ttml_word_synced(&ttml.body);
-        let mut base = json!({ "lyrics": ttml.body });
-        credit(&mut base, "LRC.RED", LRC_RED);
-        stream.add("golyrics", "golyrics", base);
-        let mut bini = json!({ "lyrics": ttml.body, "timingType": if word { "syllable" } else { "line" } });
-        credit(&mut bini, "LRC.RED", LRC_RED);
-        stream.add("binimum", "binimum", bini);
+        add_lrc_red_ttml(stream, &ttml.body);
         return;
     }
+}
+
+/// One lrc.red TTML release fills `binimum` and, when it carries word spans, `golyrics` too.
+/// A line-only release leaves `golyrics` open so lrcmux can answer with word-level timing
+/// instead of both slots being taken by line-synced lyrics.
+fn add_lrc_red_ttml(stream: &mut Stream, ttml: &str) {
+    let word = ttml_word_synced(ttml);
+    let mut base = json!({ "lyrics": ttml });
+    credit(&mut base, "LRC.RED", LRC_RED);
+    if word {
+        stream.add("golyrics", "golyrics", base.clone());
+    }
+    let mut bini = base;
+    bini["timingType"] = json!(if word { "syllable" } else { "line" });
+    stream.add("binimum", "binimum", bini);
 }
 
 /// Search strings to try, most specific first, without repeats.
@@ -517,12 +526,10 @@ async fn ask_bl_cache(details: &Details, stream: &mut Stream, state: &mut State)
         pairs.push(("d", duration.to_owned()));
     }
     let qs = query_encoded(&pairs);
-    if !stream.has("golyrics") {
+    if !stream.has("golyrics") || !stream.has("binimum") {
         if let Some(root) = bl_cache_get(&format!("{BL_PUBLIC}/getLyrics?{qs}"), state).await {
             if let Some(ttml) = root["ttml"].as_str() {
-                let mut results = json!({ "lyrics": ttml });
-                credit(&mut results, "Better Lyrics", "https://better-lyrics.boidu.dev/");
-                stream.add("golyrics", "golyrics", results);
+                add_bl_cache_ttml(stream, ttml);
             }
         }
     }
@@ -543,6 +550,19 @@ async fn ask_bl_cache(details: &Details, stream: &mut Stream, state: &mut State)
                 stream.add("kugou", "kugou", results);
             }
         }
+    }
+}
+
+/// Puts a cached TTML into `golyrics` when it's still open; if lrcmux filled that slot with
+/// line-level lyrics, a word-synced cached release can still supply `binimum` with word timing.
+fn add_bl_cache_ttml(stream: &mut Stream, ttml: &str) {
+    let mut results = json!({ "lyrics": ttml });
+    credit(&mut results, "Better Lyrics", "https://better-lyrics.boidu.dev/");
+    if stream.has("golyrics") {
+        results["timingType"] = json!(if ttml_word_synced(ttml) { "syllable" } else { "line" });
+        stream.add("binimum", "binimum", results);
+    } else {
+        stream.add("golyrics", "golyrics", results);
     }
 }
 
@@ -777,6 +797,50 @@ mod tests {
         let spans = "<tt><body><p begin=\"1s\" end=\"2s\"><span begin=\"1s\" end=\"1.5s\">Hi</span></p></body></tt>";
         assert!(ttml_word_synced(spans));
         assert!(!valid_ttml("not ttml"));
+    }
+
+    #[test]
+    fn line_only_ttml_leaves_golyrics_open_for_word_level() {
+        let line = "<tt lrc:timing=\"Line\"><body><p begin=\"1s\" end=\"2s\">Hi there</p></body></tt>";
+        let word = "<tt><body><p begin=\"1s\" end=\"2s\"><span begin=\"1s\" end=\"1.5s\">Hi</span><span begin=\"1.5s\" end=\"2s\"> there</span></p></body></tt>";
+        let mut s = Stream::new(&details(&[]));
+        add_lrc_red_ttml(&mut s, line);
+        assert!(!s.has("golyrics"));
+        assert!(s.has("binimum"));
+        assert!(s.body.contains("\"timingType\":\"line\""));
+        // lrcmux can then fill the open slot with word-level lyrics.
+        let mut cached = json!({ "lyrics": word });
+        credit(&mut cached, "Deezer", "https://www.deezer.com");
+        assert!(s.add("golyrics", "golyrics", cached));
+        let body = s.finish();
+        assert!(body.contains("\"creditSource\":\"LRC.RED\""));
+        assert!(body.contains("\"creditSource\":\"Deezer\""));
+    }
+
+    #[test]
+    fn word_synced_ttml_fills_both_lrc_red_slots() {
+        let word = "<tt><body><p begin=\"1s\" end=\"2s\"><span begin=\"1s\" end=\"1.5s\">Hi</span></p></body></tt>";
+        let mut s = Stream::new(&details(&[]));
+        add_lrc_red_ttml(&mut s, word);
+        assert!(s.has("golyrics") && s.has("binimum"));
+        let body = s.finish();
+        assert_eq!(body.matches("event: provider").count(), 2);
+        assert_eq!(body.matches("\"timingType\":\"syllable\"").count(), 1);
+    }
+
+    #[test]
+    fn cached_word_ttml_can_fill_binimum_after_lrcmux_line() {
+        let line = "<tt lrc:timing=\"Line\"><body><p begin=\"1s\" end=\"2s\">Hi there</p></body></tt>";
+        let word = "<tt><body><p begin=\"1s\" end=\"2s\"><span begin=\"1s\" end=\"1.5s\">Hi</span></p></body></tt>";
+        let mut s = Stream::new(&details(&[]));
+        let mut lrcmux = json!({ "lyrics": line });
+        credit(&mut lrcmux, "Deezer", "https://www.deezer.com");
+        assert!(s.add("golyrics", "golyrics", lrcmux));
+        add_bl_cache_ttml(&mut s, word);
+        assert!(s.has("binimum"));
+        let body = s.finish();
+        assert!(body.contains("\"timingType\":\"syllable\""));
+        assert!(body.contains("\"creditSource\":\"Better Lyrics\""));
     }
 
     #[test]

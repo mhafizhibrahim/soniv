@@ -4015,8 +4015,8 @@ fn settings_lyrics(app: &mut App, ui: &mut Ui) {
         }
     });
     settings_section(ui, tr!("settings-lyrics-sources"), None, None, |ui| {
-        // Source order: the first enabled source with lyrics for a song is shown; the
-        // lyrics toolbar can pick another for that song.
+        // Source order: word- or syllable-synced lyrics win first, then the first enabled
+        // source with lyrics within that timing group; the toolbar can pick another.
         let names = app.lyric_prefs.order.iter().map(|(p, _)| p.name()).collect::<Vec<_>>().join(" ");
         if !filter_show(ui, &format!("{} {names}", tr!("settings-lyrics-sources-note"))) {
             return;

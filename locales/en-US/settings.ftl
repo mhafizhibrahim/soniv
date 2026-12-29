@@ -322,7 +322,7 @@ settings-earlier = Earlier
 
 settings-netease-source-desc = Finds the song on NetEase Cloud Music by its title, artist and length. Strong on Chinese songs, and often has a Chinese translation and romanization.
 settings-lyrics-sources = Lyrics sources
-settings-lyrics-sources-note = Tried in this order. Switch one off to skip it; the toolbar under the lyrics picks a different one for a single song.
+settings-lyrics-sources-note = Word- or syllable-synced lyrics are preferred, then line-synced and plain; move sources up or down within a group, switch one off to skip it. The toolbar under the lyrics picks a different one for a single song.
 settings-lower = Lower
 settings-higher = Higher
 

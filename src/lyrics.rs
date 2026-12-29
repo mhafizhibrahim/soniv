@@ -355,17 +355,27 @@ pub fn usable(l: &Lyrics) -> bool {
     l.lines.iter().any(|x| !x.instrumental && !x.text.trim().is_empty())
 }
 
-/// Sources that have lyrics for a song, in the listener's `order` (switched-off ones
-/// left out), then local-file and saved Musixmatch lyrics.
+/// Sources that have lyrics for a song: word/syllable-synced first, then line-synced, then
+/// plain, keeping the listener's `order` within each group (switched-off ones left out).
+/// Local-file and saved Musixmatch lyrics follow the same grouping.
 pub fn available(order: &[(Provider, bool)], set: &LyricsSet) -> Vec<Provider> {
     let extra = [Provider::LocalSynced, Provider::LocalPlain, Provider::MusixmatchSaved]
         .into_iter()
         .filter(|p| set.get(*p).is_some_and(usable));
-    order.iter().filter(|(p, on)| *on && set.get(*p).is_some_and(usable)).map(|(p, _)| *p).chain(extra).collect()
+    let mut out: Vec<Provider> = order
+        .iter()
+        .filter(|(p, on)| *on && set.get(*p).is_some_and(usable))
+        .map(|(p, _)| *p)
+        .chain(extra)
+        .collect();
+    // `Sync` is ordered None < Line < Word; a stable sort preserves the listener's order in a tier.
+    out.sort_by_key(|p| std::cmp::Reverse(set.get(*p).map_or(Sync::None, |l| l.sync)));
+    out
 }
 
 /// The source a song's lyrics come from: its pick when that has lyrics, else the first
-/// in the listener's order that does (`orderByPin`, then fall through on failure).
+/// word/syllable-synced source, falling back to line-synced and plain
+/// (`orderByPin`, then fall through on failure).
 pub fn choose(order: &[(Provider, bool)], pins: &HashMap<String, Provider>, video_id: &str, set: &LyricsSet) -> Option<Provider> {
     let available = available(order, set);
     pins.get(video_id).filter(|p| available.contains(p)).copied().or_else(|| available.first().copied())
@@ -2826,6 +2836,66 @@ Two");
         // And what's saved reads back as it was written.
         let again: LyricsSet = serde_json::from_str(&serde_json::to_string(&set).unwrap()).unwrap();
         assert_eq!(again.sources.len(), 2);
+    }
+
+    #[test]
+    fn word_synced_sources_win_over_line_synced_and_plain() {
+        let word = Line {
+            start: 1000,
+            dur: 1000,
+            text: "la".into(),
+            parts: vec![Part { start: 1000, dur: 500, text: "l".into(), bg: false }],
+            ..Default::default()
+        };
+        let line = Line { start: 1000, dur: 1000, text: "la".into(), ..Default::default() };
+        let plain = Line { start: 0, dur: 0, text: "la".into(), ..Default::default() };
+        let src = |p: Provider, sync: Sync, lines: Vec<Line>| Lyrics {
+            lines,
+            sync,
+            provider: p,
+            language: None,
+            songwriters: vec![],
+            unison: None,
+            credit: None,
+        };
+        // Even if a saved order puts line-synced and plain sources first, timing wins.
+        let order = vec![
+            (Provider::LrclibPlain, true),
+            (Provider::BLyricsSynced, true),
+            (Provider::PortatoRich, true),
+            (Provider::BinimumRich, true),
+            (Provider::LrclibSynced, true),
+        ];
+        let set = LyricsSet {
+            sources: vec![
+                src(Provider::LrclibPlain, Sync::None, vec![plain]),
+                src(Provider::BLyricsSynced, Sync::Line, vec![line.clone()]),
+                src(Provider::PortatoRich, Sync::Word, vec![word.clone()]),
+                src(Provider::BinimumRich, Sync::Word, vec![word]),
+                src(Provider::LrclibSynced, Sync::Line, vec![line]),
+            ],
+            incomplete: false,
+        };
+        assert_eq!(
+            available(&order, &set),
+            vec![
+                Provider::PortatoRich,
+                Provider::BinimumRich,
+                Provider::BLyricsSynced,
+                Provider::LrclibSynced,
+                Provider::LrclibPlain,
+            ]
+        );
+        let empty = HashMap::new();
+        assert_eq!(choose(&order, &empty, "v", &set), Some(Provider::PortatoRich));
+        // A per-song pick still wins; switching off the word-synced sources falls through.
+        let pins = HashMap::from([("v".to_owned(), Provider::BLyricsSynced)]);
+        assert_eq!(choose(&order, &pins, "v", &set), Some(Provider::BLyricsSynced));
+        let off: Vec<_> = order
+            .iter()
+            .map(|(p, _)| (*p, *p != Provider::PortatoRich && *p != Provider::BinimumRich))
+            .collect();
+        assert_eq!(choose(&off, &empty, "v", &set), Some(Provider::BLyricsSynced));
     }
 
     #[test]

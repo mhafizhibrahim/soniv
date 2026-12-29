@@ -146,14 +146,15 @@ impl Prefs {
         &self.look_here().unwrap_or(theme).lyrics
     }
 
-    /// Sources that have lyrics for this song, in the listener's order (switched-off ones
-    /// left out). This is what the source counter counts through.
+    /// Sources that have lyrics for this song: word/syllable-synced first, then line-synced,
+    /// then plain, with the listener's order within each group (switched-off ones left out).
+    /// This is what the source counter counts through.
     pub fn available(&self, set: &LyricsSet) -> Vec<Provider> {
         crate::lyrics::available(&self.order, set)
     }
 
-    /// The source to show: the song's pick when it has lyrics, else the first in the
-    /// listener's order that does (`orderByPin`, then fall through on failure).
+    /// The source to show: the song's pick when it has lyrics, else the first
+    /// word/syllable-synced source (`orderByPin`, then fall through on failure).
     pub fn choose(&self, video_id: &str, set: &LyricsSet) -> Option<Provider> {
         crate::lyrics::choose(&self.order, &self.pins, video_id, set)
     }
