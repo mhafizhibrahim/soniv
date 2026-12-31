@@ -1108,18 +1108,24 @@ fn window_db(src: &mut impl Iterator<Item = f32>, n: usize) -> Option<f32> {
 /// channels stay in step). Returns how much went. The first 10 ms with sound in them go
 /// too: they're under the very start of a fade-in, from silence.
 fn skip_lead(src: &mut impl Iterator<Item = f32>, channels: usize, rate: u32, max: Duration) -> Duration {
+    if channels == 0 || rate == 0 {
+        return Duration::ZERO;
+    }
     let frames = (rate as usize / 100).max(1);
     let most = (max.as_secs_f64() * rate as f64) as usize;
     let mut skipped = 0;
-    while skipped < most
-        && let Some(db) = window_db(src, frames * channels)
-    {
-        skipped += frames;
-        if db > SILENT_DB {
+    while skipped < most {
+        let count = frames.min(most - skipped);
+        let (sum, samples) = src.take(count * channels).fold((0.0, 0usize), |(sum, n), s| (sum + s * s, n + 1));
+        if samples == 0 {
+            break;
+        }
+        skipped += samples / channels;
+        if samples < count * channels || 10.0 * (sum / samples as f32).log10() > SILENT_DB {
             break;
         }
     }
-    Duration::from_secs(1) * skipped as u32 / rate
+    Duration::from_secs_f64(skipped as f64 / rate as f64)
 }
 
 impl Drop for Fading {
@@ -3826,6 +3832,19 @@ mod tests {
         assert_eq!(levels.len(), 30);
         assert!((levels[0] + 9.0).abs() < 0.5, "{}", levels[0]);
         assert_eq!(Tail::measure(&levels, TAIL_WINDOW).silence, Duration::from_millis(500));
+    }
+
+    #[test]
+    fn leading_silence_respects_the_limit_and_short_streams() {
+        let mut limited = std::iter::repeat_n(0.0, 100);
+        assert_eq!(skip_lead(&mut limited, 2, 1000, Duration::from_millis(13)), Duration::from_millis(13));
+        assert_eq!(limited.count(), 74);
+
+        let mut short = std::iter::repeat_n(0.0, 6);
+        assert_eq!(skip_lead(&mut short, 2, 1000, MAX_LEAD), Duration::from_millis(3));
+        let mut untouched = [0.5, 0.5].into_iter();
+        assert_eq!(skip_lead(&mut untouched, 0, 1000, MAX_LEAD), Duration::ZERO);
+        assert_eq!(untouched.count(), 2);
     }
 
     #[test]
