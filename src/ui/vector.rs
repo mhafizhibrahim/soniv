@@ -386,6 +386,9 @@ pub const SLIDERS_HORIZONTAL: &str = "M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M1
 /// Lucide's wifi-off (ISC): over a page that can't load while offline.
 pub const WIFI_OFF: &str = "M12 20h.01M8.5 16.429a5 5 0 0 1 7 0M5 12.859a10 10 0 0 1 5.17-2.69M19 12.859a10 10 0 0 0-2.007-1.523M2 8.82a15 15 0 0 1 4.177-2.643M22 8.82a15 15 0 0 0-11.288-3.764M2 2l20 20";
 
+/// Shuffle arrows paired with a small four-point sparkle to mark Smart shuffle.
+pub const SMART_SHUFFLE: &str = "M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22M18 2l4 4-4 4M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8M18 14l4 4-4 4M5.5 3.2v6.6M2.2 6.5h6.6";
+
 /// A Lucide icon (ISC) the icon font hasn't got, by its path data, stroked as the font's are.
 pub fn lucide(ui: &Ui, d: &'static str, center: Pos2, size: f32, color: Color32) {
     use std::collections::HashMap;

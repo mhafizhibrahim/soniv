@@ -84,7 +84,7 @@ use crate::theme;
 use crate::ytm::Scope;
 use lists::{LIBRARY_SONGS, LIKED_MUSIC, Lists};
 use queue::Queue;
-use shuffle::{shuffle, shuffle_to_play};
+use shuffle::{ShuffleMode, shuffle_to_play, shuffle_with_mode};
 use dev::{dev_screenshot, dev_var};
 use dialogs::text_field;
 pub use queue::Repeat;
@@ -271,6 +271,14 @@ pub(super) fn queue_float_layer() -> egui::LayerId {
     egui::LayerId::new(egui::Order::Middle, egui::Id::unique("queue-float"))
 }
 
+/// The 3-state shuffle control state on playlist headers and the player bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShuffleState {
+    Off,
+    On,
+    Smart,
+}
+
 /// User intents collected while drawing; applied after the frame's UI pass.
 pub enum Action {
     Play(Vec<Track>, usize),
@@ -282,6 +290,12 @@ pub enum Action {
     PlayAll(Vec<Track>),
     /// A page's Shuffle button: its songs shuffled, with shuffle on.
     Shuffle(Vec<Track>),
+    /// Shuffle a collection's tracks, optionally turning Smart shuffle on (`smart`).
+    ShuffleWithMode(Vec<Track>, bool),
+    /// Set the active queue's shuffle state (Off / On / Smart).
+    SetShuffleMode(ShuffleState),
+    /// Re-shuffle the upcoming songs in the queue without turning shuffle off.
+    Reshuffle,
     PlayCollection(Target, bool),
     /// An album's or playlist's songs after the current one (`true`), or at the end of the queue.
     QueueCollection(Target, bool),
@@ -926,9 +940,12 @@ pub struct App {
     /// The last radio asked for by Autoplay at the queue's end (`top_up`), rather than by
     /// Start radio: unchecking Autoplay before it comes drops it (#648).
     radio_top_up: Option<u64>,
-    /// Smart shuffle (Settings › Playback): songs from a radio mixed in while shuffled; and
+    /// Smart shuffle (Settings › Playback): whether the active queue is in Smart mode, and
     /// the song whose radio is on its way for it.
     smart_shuffle: bool,
+    shuffle_mode: ShuffleMode,
+    smart_shuffle_enabled: bool,
+    smart_shuffle_every: u8,
     shuffle_unplayed_albums: bool,
     smart_seed: Option<String>,
     /// The last song ended with nothing after it: radio carries on from there.
@@ -1385,6 +1402,7 @@ impl App {
         language: Option<String>,
     ) -> Self {
         let get = |k: &str| storage.and_then(|s| s.get_string(k));
+        let shuffle_mode = get("shuffle_mode").map_or_else(Default::default, |v| ShuffleMode::from_key(&v));
         let defaults_migrated = get(DEFAULTS_MIGRATED).is_some();
         // Dev hook: YTM_FONT=<font name> tries a font without saving it.
         theme::set_font_choice(&dev_var("YTM_FONT").map(str::to_owned).or_else(|| get("font")).unwrap_or_default());
@@ -1723,6 +1741,9 @@ impl App {
             radio_asks: 0,
             radio_top_up: None,
             smart_shuffle: get("smart_shuffle").is_some_and(|v| v == "1"),
+            shuffle_mode,
+            smart_shuffle_enabled: get("smart_shuffle_enabled").is_none_or(|v| v == "1"),
+            smart_shuffle_every: get("smart_shuffle_every").and_then(|v| v.parse::<u8>().ok()).map_or(3, |n| n.clamp(1, 10)),
             shuffle_unplayed_albums: get("shuffle_unplayed_albums").is_some_and(|v| v == "1"),
             smart_seed: None,
             ended: false,
@@ -1875,6 +1896,7 @@ impl App {
             home_mood: false,
         };
         app.queue.hide_explicit = hide_explicit;
+        app.queue.shuffle_mode = shuffle_mode;
         app.find.hide_explicit = hide_explicit;
         app.find.sorts = get("list_sorts").and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
         app.request_liked(false);
@@ -3475,6 +3497,9 @@ impl App {
         storage.set_string("autoplay", b(self.autoplay));
         storage.set_string("double_click_to_play", b(self.double_click_to_play));
         storage.set_string("smart_shuffle", b(self.smart_shuffle));
+        storage.set_string("shuffle_mode", self.shuffle_mode.key().to_owned());
+        storage.set_string("smart_shuffle_enabled", b(self.smart_shuffle_enabled));
+        storage.set_string("smart_shuffle_every", self.smart_shuffle_every.to_string());
         storage.set_string("shuffle_unplayed_albums", b(self.shuffle_unplayed_albums));
         storage.set_string("jam_name", self.jam.name.clone());
         let cache = self.logged_in.then(|| AccountCache {

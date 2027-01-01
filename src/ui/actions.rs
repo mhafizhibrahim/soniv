@@ -133,6 +133,22 @@ impl App {
                 let fill = self.page_fill(&tracks);
                 self.play_shuffled(self.listed(tracks), fill);
             }
+            Action::ShuffleWithMode(tracks, smart) => {
+                self.smart_shuffle = smart && self.smart_shuffle_enabled;
+                self.queue_source = self.page_source();
+                self.queue_list = self.page_queue_list();
+                let fill = self.page_fill(&tracks);
+                self.play_shuffled(self.listed(tracks), fill);
+            }
+            Action::SetShuffleMode(mode) => self.set_shuffle_mode(mode),
+            Action::Reshuffle => {
+                if self.jam.guest() {
+                    self.toast(crate::tr!("jam-host-only-shuffle"));
+                } else if self.queue.shuffled() {
+                    self.queue.reshuffle();
+                    self.prefetch_next();
+                }
+            }
             Action::TogglePlay => self.toggle(),
             Action::TransferPick(t) => transfer::use_pick(self, t),
             // Kept already: at once. A playlist that isn't starts with its first page.

@@ -1746,6 +1746,15 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             ui.add_space(16.0);
             // The most these buttons take (Save to library's the widest); below that, the
             // find box takes a line of its own.
+            let target = if is_album { Target::Album(id.to_owned()) } else { Target::Playlist(id.to_owned()) };
+            let smart_ok = app.smart_shuffle_enabled;
+            // Still counts as playing this playlist while a Smart shuffle recommended song plays.
+            let here = widgets::active_state(ui, &target).is_some() || (app.queue.current().is_some() && app.queue_source.as_ref() == Some(&target));
+            let mode = if here && app.queue.shuffled() {
+                if smart_ok && app.smart_shuffle { super::ShuffleState::Smart } else { super::ShuffleState::On }
+            } else {
+                super::ShuffleState::Off
+            };
             const BUTTONS_W: f32 = 820.0;
             let tools_w = super::find::BOX_W + if is_album { 0.0 } else { SORT_W };
             let beside = full >= BUTTONS_W + tools_w;
@@ -1755,7 +1764,6 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 let width = if beside { full - tools_w - 16.0 } else { full };
                 ui.allocate_ui_with_layout(vec2(width, 38.0), egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
                     ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-                    let target = if is_album { Target::Album(id.to_owned()) } else { Target::Playlist(id.to_owned()) };
                     play_pill(ui, acts, &target, || (!tracks.is_empty()).then(|| play_all(find, page, tracks)));
                     // Played partway and left for something else: on from the song it got
                     // to. Not from its first, which is Play's.
@@ -1766,8 +1774,56 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                     {
                         acts.push(Action::Play(tracks.clone(), i));
                     }
-                    if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() && !tracks.is_empty() {
-                        acts.push(Action::Shuffle(tracks.clone()));
+                    let shuffle_resp = match mode {
+                        super::ShuffleState::Smart => widgets::custom_pill(ui, crate::tr!("settings-smart-shuffle"), true, |ui, c, fg| super::vector::lucide(ui, super::vector::SMART_SHUFFLE, c, 17.0, fg)),
+                        super::ShuffleState::On => pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), true),
+                        super::ShuffleState::Off => pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false),
+                    }
+                    .on_hover_text(match (mode, smart_ok) {
+                        (super::ShuffleState::Off, true) => crate::tr!("settings-shuffle-tip-off-menu"),
+                        (super::ShuffleState::Off, false) => crate::tr!("settings-shuffle-tip-off"),
+                        (super::ShuffleState::On, true) => crate::tr!("settings-shuffle-tip-on-smart"),
+                        (super::ShuffleState::On, false) => crate::tr!("settings-shuffle-tip-on"),
+                        (super::ShuffleState::Smart, _) => crate::tr!("settings-shuffle-tip-smart"),
+                    });
+                    if shuffle_resp.clicked() && !tracks.is_empty() {
+                        if here {
+                            let next = match (mode, smart_ok) {
+                                (super::ShuffleState::Off, _) => super::ShuffleState::On,
+                                (super::ShuffleState::On, true) => super::ShuffleState::Smart,
+                                (super::ShuffleState::On, false) | (super::ShuffleState::Smart, _) => super::ShuffleState::Off,
+                            };
+                            acts.push(Action::SetShuffleMode(next));
+                        } else {
+                            acts.push(Action::ShuffleWithMode(tracks.clone(), false));
+                        }
+                    }
+                    if smart_ok {
+                        widgets::context_popup(&shuffle_resp).show(|ui| {
+                            widgets::menu_body(ui, 170.0);
+                            if option_row(ui, crate::tr!("settings-shuffle-off"), mode == super::ShuffleState::Off).clicked() {
+                                if here {
+                                    acts.push(Action::SetShuffleMode(super::ShuffleState::Off));
+                                }
+                                ui.close();
+                            }
+                            if option_row(ui, crate::tr!("ui-shuffle"), mode == super::ShuffleState::On).clicked() {
+                                if here {
+                                    acts.push(Action::SetShuffleMode(super::ShuffleState::On));
+                                } else if !tracks.is_empty() {
+                                    acts.push(Action::ShuffleWithMode(tracks.clone(), false));
+                                }
+                                ui.close();
+                            }
+                            if option_row(ui, crate::tr!("settings-smart-shuffle"), mode == super::ShuffleState::Smart).clicked() {
+                                if here {
+                                    acts.push(Action::SetShuffleMode(super::ShuffleState::Smart));
+                                } else if !tracks.is_empty() {
+                                    acts.push(Action::ShuffleWithMode(tracks.clone(), true));
+                                }
+                                ui.close();
+                            }
+                        });
                     }
                     if let Some(first) = tracks.first()
                         && pill(ui, crate::tr!("ui-radio"), Some(icon::RADIO), false).clicked() {
@@ -3193,19 +3249,54 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             toggle(ui, &mut app.resume_on_open, tr!("settings-resume-on-open"));
         });
         divider(ui);
+        let title = tr!("settings-shuffle-mode");
+        setting_row(ui, title, Some(tr!("settings-shuffle-mode-desc")), |ui| {
+            let btn = dropdown_button(ui, app.shuffle_mode.label(), 160.0, title);
+            widgets::menu_popup(&btn).show(|ui| {
+                widgets::menu_body(ui, 160.0);
+                for mode in super::ShuffleMode::ALL {
+                    if option_row(ui, mode.label(), mode == app.shuffle_mode).clicked() {
+                        app.shuffle_mode = mode;
+                        app.queue.shuffle_mode = mode;
+                        ui.close();
+                    }
+                }
+            });
+        });
+        divider(ui);
         setting_row(ui, tr!("settings-shuffle-unplayed-albums"), Some(tr!("settings-shuffle-unplayed-albums-desc")), |ui| {
             toggle(ui, &mut app.shuffle_unplayed_albums, tr!("settings-shuffle-unplayed-albums"));
         });
         divider(ui);
-        setting_row(ui, tr!("settings-smart-shuffle"), Some(tr!("settings-smart-shuffle-desc")), |ui| {
-            if toggle(ui, &mut app.smart_shuffle, tr!("settings-smart-shuffle")).changed() {
-                if app.smart_shuffle {
-                    app.smart_mix();
-                } else {
-                    app.queue.drop_mixed();
-                }
+        let smart_desc = tr!("settings-smart-shuffle-desc", count = app.smart_shuffle_every);
+        setting_row(ui, tr!("settings-smart-shuffle"), Some(&smart_desc), |ui| {
+            if toggle(ui, &mut app.smart_shuffle_enabled, tr!("settings-smart-shuffle")).changed() && !app.smart_shuffle_enabled {
+                app.smart_shuffle = false;
+                app.queue.drop_mixed();
             }
         });
+        if app.smart_shuffle_enabled {
+            divider(ui);
+            setting_row(ui, tr!("settings-smart-shuffle-interval"), Some(tr!("settings-smart-shuffle-interval-desc")), |ui| {
+                let mut changed = false;
+                ui.spacing_mut().item_spacing.x = 6.0;
+                // `setting_row` lays controls out right-to-left, so emit `+`, label, then `−`.
+                if ui.add_enabled(app.smart_shuffle_every < 10, egui::Button::new("+").min_size(vec2(28.0, 28.0))).clicked() {
+                    app.smart_shuffle_every = (app.smart_shuffle_every + 1).min(10);
+                    changed = true;
+                }
+                let label = tr!("settings-smart-shuffle-interval-songs", count = app.smart_shuffle_every);
+                ui.label(egui::RichText::new(label).font(theme::semibold(13.0)).color(theme::text()));
+                if ui.add_enabled(app.smart_shuffle_every > 1, egui::Button::new("−").min_size(vec2(28.0, 28.0))).clicked() {
+                    app.smart_shuffle_every = app.smart_shuffle_every.saturating_sub(1).max(1);
+                    changed = true;
+                }
+                if changed && app.smart_shuffle && app.queue.shuffled() {
+                    app.queue.drop_mixed();
+                    app.smart_mix();
+                }
+            });
+        }
         divider(ui);
         // Off (and shown off) while crossfade is on: songs overlap rather than chaining end to end.
         ui.add_enabled_ui(!app.crossfade, |ui| {

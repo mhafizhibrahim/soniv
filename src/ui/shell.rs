@@ -2744,8 +2744,44 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     };
     let (outer, inner) = transport_dx(tight);
     let ends = fold < 4;
-    if ends && ctl(ui, -outer, icon::SHUFFLE, crate::tr!("ui-shuffle"), app.queue.shuffled(), 18.0) {
-        app.toggle_shuffle();
+    if ends {
+        let smart_ok = app.smart_shuffle_enabled;
+        let mode = if app.queue.shuffled() {
+            if smart_ok && app.smart_shuffle { super::ShuffleState::Smart } else { super::ShuffleState::On }
+        } else {
+            super::ShuffleState::Off
+        };
+        let active = mode != super::ShuffleState::Off;
+        let tip = match (mode, smart_ok) {
+            (super::ShuffleState::Off, _) => crate::tr!("settings-shuffle-tip-off"),
+            (super::ShuffleState::On, true) => crate::tr!("settings-shuffle-tip-on-smart"),
+            (super::ShuffleState::On, false) => crate::tr!("settings-shuffle-tip-on"),
+            (super::ShuffleState::Smart, _) => crate::tr!("settings-shuffle-tip-smart"),
+        };
+        let r = transport_button(center, -outer, 18.0, spread);
+        let size = 18.0 * spread[1];
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        let resp = if mode == super::ShuffleState::Smart {
+            let resp = child.interact(r, ui.scope_id().with("smart-shuffle-btn"), Sense::click());
+            let resp = named(resp, tip).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
+            let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+            let fg = accent.lerp_to_gamma(theme::text(), h * 0.25);
+            super::vector::lucide(&child, super::vector::SMART_SHUFFLE, r.center(), size, fg);
+            resp
+        } else {
+            icon_button(&mut child, icon::SHUFFLE, size, tip, active)
+        };
+        if active {
+            ui.painter().circle_filled(pos2(r.center().x, (r.bottom() + 2.0).min(dot_floor)), 2.0, accent);
+        }
+        if resp.clicked() {
+            let next = match (mode, smart_ok) {
+                (super::ShuffleState::Off, _) => super::ShuffleState::On,
+                (super::ShuffleState::On, true) => super::ShuffleState::Smart,
+                (super::ShuffleState::On, false) | (super::ShuffleState::Smart, _) => super::ShuffleState::Off,
+            };
+            app.actions.push(Action::SetShuffleMode(next));
+        }
     }
     if ctl(ui, -inner, icon::SKIP_BACK, crate::tr!("ui-previous"), false, 22.0) {
         app.prev();
@@ -3285,8 +3321,11 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
     }
     ui.add_space(6.0);
     let at = (app.queue.index, app.queue.current().map(|t| t.id.clone()));
-    // The space under the current song, and the pick bar's.
-    let extra = if app.queue.index.is_some() { q.current_gap } else { 0.0 } + if picking { PICK_BAR_ROOM } else { 0.0 };
+    let show_reshuffle = !picking && app.queue.shuffled() && !app.jam.guest()
+        && app.queue.index.map_or(app.queue.entries.len(), |i| i + 1) + 1 < app.queue.entries.len();
+    // The space under the current song, and the pick bar's or floating Reshuffle pill's.
+    let extra = if app.queue.index.is_some() { q.current_gap } else { 0.0 }
+        + if picking { PICK_BAR_ROOM } else if show_reshuffle { 52.0 } else { 0.0 };
     let area = queue_area(ui, salt, at, app.queue.entries.len(), extra);
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("in-queue"), differs));
     // A pick made while picking goes on `sel` once the list is done with `app.queue`; the
@@ -3343,9 +3382,11 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
         if movable && let Some((gap, track)) = row_drag::receive(ui, drag, list, rows) {
             acts.push(Action::QueueInsert { gap, track });
         }
-        // Room under the last song for the pick bar, so it scrolls clear of the bar.
+        // Room under the last song for the pick bar or floating Reshuffle pill, so it scrolls clear.
         if picking {
             ui.add_space(PICK_BAR_ROOM);
+        } else if show_reshuffle {
+            ui.add_space(52.0);
         }
     });
     if let Some((i, pick)) = picked_click {
@@ -3353,8 +3394,65 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
     }
     if picking {
         pick_bar(app, ui.ctx(), ui.max_rect(), salt);
+    } else if show_reshuffle {
+        reshuffle_pill(app, ui.ctx(), ui.max_rect(), salt);
     }
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("in-queue"), false));
+}
+
+/// Floating pill over the bottom-center of the queue when shuffle is on, letting the
+/// listener freshly reorder the upcoming songs without toggling shuffle off and on.
+fn reshuffle_pill(app: &mut App, ctx: &egui::Context, area: Rect, salt: &str) {
+    let smart = app.smart_shuffle;
+    let mut clicked = false;
+    egui::Area::new(egui::Id::unique(("queue-reshuffle-pill", salt)))
+        .order(egui::Order::Foreground)
+        .pivot(Align2::CENTER_BOTTOM)
+        .fixed_pos(pos2(area.center().x, area.bottom() - 14.0))
+        .show(ctx, |ui| {
+            let label = crate::tr!("player-reshuffle");
+            let font = theme::semibold(13.0);
+            let galley = ui.painter().layout_no_wrap(label.to_owned(), font, theme::text());
+            let icon_w = 15.0;
+            let gap = 7.0;
+            let pad_x = 16.0;
+            let h = 34.0;
+            let w = pad_x + icon_w + gap + galley.size().x + pad_x;
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let hovered = resp.hovered();
+            let pressed = resp.is_pointer_button_down_on();
+            let fill = if pressed {
+                theme::menu_fill_solid().gamma_multiply(0.85)
+            } else if hovered {
+                theme::menu_fill_solid().lerp_to_gamma(theme::text(), 0.08)
+            } else {
+                theme::menu_fill_solid()
+            };
+            let shadow = egui::epaint::Shadow { offset: [0, 3], blur: 10, spread: 0, color: theme::shade(0.22) };
+            ui.painter().add(shadow.as_shape(rect, egui::CornerRadius::same((h / 2.0) as u8)));
+            ui.painter().rect(
+                rect,
+                egui::CornerRadius::same((h / 2.0) as u8),
+                fill,
+                egui::Stroke::new(1.0, theme::glass(if hovered { 0.18 } else { 0.10 })),
+                egui::StrokeKind::Inside,
+            );
+            let fg = theme::text();
+            let icon_center = pos2(rect.left() + pad_x + icon_w / 2.0, rect.center().y);
+            if smart {
+                super::vector::lucide(ui, super::vector::SMART_SHUFFLE, icon_center, 15.0, app.accent_color());
+            } else {
+                ui.painter().text(icon_center, Align2::CENTER_CENTER, icon::SHUFFLE.to_string(), theme::icon_font(15.0), app.accent_color());
+            }
+            ui.painter().galley(pos2(rect.left() + pad_x + icon_w + gap, rect.center().y - galley.size().y / 2.0), galley, fg);
+            if resp.clicked() {
+                clicked = true;
+            }
+        });
+    if clicked {
+        app.actions.push(Action::Reshuffle);
+    }
 }
 
 /// While picking songs out of the queue (#754): what to do with the picks, floating over

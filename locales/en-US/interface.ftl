@@ -11,6 +11,7 @@ ui-previous = Previous
 ui-next = Next
 ui-shuffle = Shuffle
 ui-shuffle-play = Shuffle play
+player-reshuffle = Reshuffle
 ui-repeat = Repeat
 ui-radio = Radio
 ui-seek = Seek

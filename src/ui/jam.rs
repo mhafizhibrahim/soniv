@@ -628,7 +628,7 @@ pub fn shuffle_once(app: &mut App) {
     // The songs to come come back in another order: nothing stays picked.
     app.queue.sel.clear();
     let (done, rest) = app.queue.entries.split_at_mut(from);
-    super::shuffle(rest, done, |e| &e.track);
+    super::shuffle_with_mode(rest, done, app.queue.shuffle_mode, |e| &e.track);
     app.queue.clear_shuffle();
     app.jam.order = Order::Added;
     app.jam.next = None;
@@ -981,7 +981,7 @@ pub fn guest_action(app: &mut App, a: Action) -> Option<Action> {
         }
         Action::Radio(t) | Action::Mix(t, _) | Action::Enqueue(t) => request(app, Cmd::Add { track: t }),
         Action::PlayNext(t) => request(app, Cmd::Next { track: t, now: false }),
-        Action::PlayCollection(..) | Action::QueueCollection(..) | Action::Shuffle(_) | Action::PlayAll(_) => app.toast(crate::tr!("jam-add-one")),
+        Action::PlayCollection(..) | Action::QueueCollection(..) | Action::Shuffle(_) | Action::ShuffleWithMode(..) | Action::PlayAll(_) => app.toast(crate::tr!("jam-add-one")),
         Action::QueueJump(i) => request(app, Cmd::Jump { index: i }),
         Action::QueueRemove(_) | Action::QueueNext(_) => app.toast(crate::tr!("jam-host-only-queue")),
         Action::QueueClear => app.toast(crate::tr!("jam-host-only-queue")),

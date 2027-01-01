@@ -70,7 +70,7 @@ settings-resume-on-open-desc = Play the last song on from where you left it, als
 settings-shuffle-unplayed-albums = Shuffle only unplayed album tracks
 settings-shuffle-unplayed-albums-desc = When you turn on shuffle during an album, only tracks that haven't started playing in this queue are shuffled next.
 settings-smart-shuffle = Smart shuffle
-settings-smart-shuffle-desc = While shuffling, songs like the one playing are mixed in, one after every three. They go again when shuffle is switched off.
+settings-smart-shuffle-desc = While Smart shuffle is on, songs like the one playing are mixed in, one after every { $count } songs. They go again when Smart shuffle is switched off.
 settings-gapless-playback = Gapless playback
 settings-gapless-playback-desc = Play consecutive songs without a pause between them, for albums and live sets that run together.
 settings-crossfade-songs = Crossfade songs
@@ -754,3 +754,21 @@ settings-sing-none = Not downloaded
 settings-sing-remove = Remove
 settings-sing-removed = Removed Sing's download
 settings-sing-remove-failed = Couldn't remove all of Sing's download: { $error }
+
+# Smart shuffle upgrade
+settings-shuffle-off = Off
+settings-shuffle-tip-off = Shuffle is off
+settings-shuffle-tip-off-menu = Shuffle is off. Click for options.
+settings-shuffle-tip-on = Shuffle is on
+settings-shuffle-tip-on-smart = Shuffle is on. Click for Smart shuffle.
+settings-shuffle-tip-smart = Smart shuffle is on
+settings-shuffle-mode = Shuffle mode
+settings-shuffle-mode-desc = How shuffled queues are ordered.
+settings-shuffle-mode-balanced = Balanced
+settings-shuffle-mode-random = True random
+settings-smart-shuffle-interval = Recommendation frequency
+settings-smart-shuffle-interval-desc = Add one recommended song after this many songs while Smart shuffle is on.
+settings-smart-shuffle-interval-songs = { $count ->
+    [one] { $count } song
+   *[other] { $count } songs
+}
