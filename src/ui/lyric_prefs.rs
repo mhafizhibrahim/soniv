@@ -56,7 +56,10 @@ impl Prefs {
             if order.iter().any(|(q, _)| q == p) {
                 continue;
             }
-            let at = if *p == Provider::OriginalRetimed {
+            let at = if *p == Provider::LyricsDb {
+                // LyricsDB is the primary source, so it leads even an older saved order.
+                0
+            } else if *p == Provider::OriginalRetimed {
                 order.iter().position(|(q, _)| q.sync() == SyncKind::Unsynced).unwrap_or(order.len())
             } else {
                 Provider::ALL[..di]
@@ -433,7 +436,8 @@ mod tests {
         };
         let p = Prefs::load(&get);
         assert_eq!(p.order.len(), Provider::ALL.len());
-        assert_eq!(p.order[0], (Provider::LrclibSynced, true));
+        assert_eq!(p.order[0], (Provider::LyricsDb, true));
+        assert_eq!(p.order[1], (Provider::LrclibSynced, true));
         assert!(p.order.contains(&(Provider::BLyricsRich, false)));
         assert_eq!(p.pins, HashMap::from([("a".to_owned(), Provider::MusixmatchSaved), ("b".to_owned(), Provider::LrclibSynced)]));
     }

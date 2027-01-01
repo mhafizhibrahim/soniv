@@ -2,10 +2,12 @@
 //! parsers (`@braccato/parsers`) parse them, so any of them can be shown and the
 //! listener can switch between them.
 //!
-//! - The lyrics proxy streams its providers as server-sent events in the Better Lyrics API's
-//!   format: Apple-style TTML, BiniLyrics TTML, Legato (KuGou LRC) and Portato (QQ QRC).
-//!   It gathers them from public keyless services (lrc.red, Deezer, QQ Music, KuGou and
-//!   Better Lyrics' public cache) with no partner key.
+//! - LyricsDB is asked first, directly from the app, by the YouTube video ID. It returns
+//!   word-timed tokens, including translations and romanizations when it has them.
+//! - On a miss or failure, the lyrics proxy streams its providers as server-sent events
+//!   in the Better Lyrics API's format: Apple-style TTML, BiniLyrics TTML, Legato (KuGou
+//!   LRC) and Portato (QQ QRC). It gathers them from public keyless services (lrc.red,
+//!   Deezer, QQ Music, KuGou and Better Lyrics' public cache) with no partner key.
 //! - Unison, the community lyrics service, is called directly by the app and credits both
 //!   the service and the lyrics' submitter.
 //! - YouTube Music's own Lyrics tab, plain text (see `ytm::lyrics`).
@@ -24,7 +26,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
-/// Our own caching proxy in front of the keyless public lyrics services.
+/// The primary lyrics service, called directly by the app.
+const LYRICS_DB: &str = "https://lyricsdb.kollod.dev/api/lyrics";
+const LYRICS_DB_SEARCH: &str = "https://lyricsdb.kollod.dev/api/tracks/search";
+const LYRICS_DB_CREDIT: &str = "https://lyricsdb.kollod.dev";
+/// How far a search hit's length may differ from the playing song (milliseconds).
+const LYRICS_DB_DUR_TOLERANCE_MS: i64 = 3000;
+/// Minimum Sørensen–Dice similarity for a title or artist that isn't an exact match.
+const LYRICS_DB_SIMILARITY: f32 = 0.85;
+/// Our own caching proxy in front of the keyless public lyrics services, the fallback chain.
 const LYRICS_PROXY: &str = "https://lyrics.soniv.my.id/";
 const UNISON_API: &str = "https://unison.betterlyrics.org/lyrics";
 const LRCLIB_SEARCH: &str = "https://lrclib.net/api/search";
@@ -44,6 +54,7 @@ pub fn netease_enabled() -> bool {
 /// YouTube sources).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Provider {
+    LyricsDb,
     BLyricsRich,
     UnisonRich,
     BinimumRich,
@@ -81,7 +92,8 @@ pub enum SyncKind {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 17] = [
+    pub const ALL: [Provider; 18] = [
+        Provider::LyricsDb,
         Provider::BLyricsRich,
         Provider::UnisonRich,
         Provider::BinimumRich,
@@ -104,6 +116,7 @@ impl Provider {
     /// The extension's key for it (also how the order is stored).
     pub fn key(self) -> &'static str {
         match self {
+            Provider::LyricsDb => "lyricsdb",
             Provider::BLyricsRich => "bLyrics-richsynced",
             Provider::UnisonRich => "unison-richsynced",
             Provider::BinimumRich => "binimum-richsynced",
@@ -152,6 +165,7 @@ impl Provider {
     /// [`Lyrics::credit`] names the exact service for the song.
     pub fn name(self) -> &'static str {
         match self {
+            Provider::LyricsDb => "LyricsDB",
             Provider::BLyricsRich | Provider::BLyricsSynced => "lrc.red / Deezer",
             Provider::UnisonRich | Provider::UnisonWord | Provider::UnisonSynced | Provider::UnisonPlain => "Unison",
             Provider::BinimumRich | Provider::BinimumSynced => "BiniLyrics (lrc.red)",
@@ -179,8 +193,8 @@ impl Provider {
 
     pub fn sync(self) -> SyncKind {
         match self {
+            Provider::LyricsDb | Provider::UnisonWord | Provider::PortatoRich | Provider::NeteaseWord => SyncKind::Word,
             Provider::BLyricsRich | Provider::UnisonRich | Provider::BinimumRich => SyncKind::Syllable,
-            Provider::UnisonWord | Provider::PortatoRich | Provider::NeteaseWord => SyncKind::Word,
             Provider::BLyricsSynced
             | Provider::UnisonSynced
             | Provider::BinimumSynced
@@ -582,11 +596,28 @@ impl Client {
         let netease = async {
             if netease_on { self.fetch_netease(q).await } else { Ok(vec![]) }
         };
-        let (stream, unison, youtube, netease) = tokio::join!(self.fetch_stream(q), self.fetch_unison(q), youtube, netease);
+        let (lyrics_db, unison, youtube, netease) = tokio::join!(
+            async {
+                if crate::downloads::lyrics_source_enabled(Provider::LyricsDb) {
+                    self.fetch_lyrics_db(q).await
+                } else {
+                    None
+                }
+            },
+            self.fetch_unison(q), youtube, netease
+        );
+        // LyricsDB is primary: when it has word-timed lyrics, the lyrics proxy is only
+        // a fallback and isn't asked for this song.
+        let stream = if lyrics_db.is_some() {
+            Ok((vec![], true))
+        } else {
+            self.fetch_stream(q).await
+        };
         let mut sources = Vec::new();
         // Whether every source answered, a "no lyrics" included: what's kept on disk is
         // only what nothing failed to add to.
         let mut all_ok = true;
+        sources.extend(lyrics_db);
         match stream {
             Ok((s, clean)) => {
                 all_ok &= clean;
@@ -712,9 +743,19 @@ impl Client {
             let hits = self.search_lrclib(q.bare_song, q.main_artist, q.album).await?;
             anyhow::Ok(from_lrclib_manual(&hits, q.duration))
         };
-        let (stream, unison, lrclib, netease) = tokio::join!(self.fetch_stream(&q), self.fetch_unison(&q), lrclib, netease);
+        let (lyrics_db, stream, unison, lrclib, netease) = tokio::join!(
+            async {
+                if crate::downloads::lyrics_source_enabled(Provider::LyricsDb) {
+                    self.fetch_lyrics_db(&q).await
+                } else {
+                    None
+                }
+            },
+            self.fetch_stream(&q), self.fetch_unison(&q), lrclib, netease
+        );
         let mut sources = Vec::new();
         let mut failures = Vec::new();
+        sources.extend(lyrics_db);
         match stream {
             Ok((s, _)) => sources.extend(s),
             Err(e) => {
@@ -754,6 +795,77 @@ impl Client {
         let mut seen = std::collections::HashSet::new();
         sources.retain(|l| seen.insert(l.provider));
         Ok(LyricsSet { sources, incomplete: false })
+    }
+
+    /// LyricsDB's word-timed lyrics, called directly from the app with the YouTube ID.
+    /// On an ID miss, a title/artist/duration-gated search can still recover a different
+    /// upload of the same song. `None` on a miss, empty answer, 429 or timeout: the caller
+    /// falls through to the fallback chain without marking the result incomplete, so the
+    /// disk cache keeps repeat plays from spending the service's per-IP allowance.
+    async fn fetch_lyrics_db(&self, q: &Query<'_>) -> Option<Lyrics> {
+        let id = q.video_id.trim();
+        if !is_youtube_id(id) {
+            return None;
+        }
+        if let Some(body) = self.db_get(LYRICS_DB, &[("platform", "youtube"), ("id", id), ("format", "json")]).await
+            && let Some(lyrics) = parse_lyrics_db(&body, q.duration.unwrap_or(0) as i32 * 1000)
+        {
+            return Some(lyrics);
+        }
+        self.search_lyrics_db(q).await
+    }
+
+    /// One LyricsDB GET, with Soniv's identifying `User-Agent` and a short timeout.
+    async fn db_get(&self, url: &str, params: &[(&str, &str)]) -> Option<String> {
+        let sent = self.http
+            .get(url)
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .query(params)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await;
+        let resp = match sent {
+            Ok(r) => r,
+            Err(e) => {
+                log::info!("lyricsdb: unreachable: {e}");
+                return None;
+            }
+        };
+        if !resp.status().is_success() {
+            log::info!("lyricsdb: {}", resp.status());
+            return None;
+        }
+        match resp.text().await {
+            Ok(b) => Some(b),
+            Err(e) => {
+                log::info!("lyricsdb: answer cut off: {e}");
+                None
+            }
+        }
+    }
+
+    /// LyricsDB keyed the playing YouTube ID nowhere: look for another upload of the same
+    /// song, accepting a hit only when its title, artist and length all agree with what's
+    /// playing. Never called after a 429 or timeout (see `fetch_lyrics_db`).
+    async fn search_lyrics_db(&self, q: &Query<'_>) -> Option<Lyrics> {
+        let duration = q.duration.filter(|d| *d > 0)?;
+        let title = if q.bare_song.trim().is_empty() { q.song.trim() } else { q.bare_song.trim() };
+        let artist = if q.main_artist.trim().is_empty() { q.artist.trim() } else { q.main_artist.trim() };
+        let term = format!("{title} {artist}").trim().to_owned();
+        if term.is_empty() {
+            return None;
+        }
+        let body = self.db_get(LYRICS_DB_SEARCH, &[("q", &term), ("limit", "5")]).await?;
+        let hits = serde_json::from_str::<Vec<Value>>(&body).ok()?;
+        for hit in hits {
+            let Some(id) = db_hit_matches(q, duration, title, artist, &hit) else { continue };
+            let lyrics_body = self.db_get(LYRICS_DB, &[("platform", "youtube"), ("id", id), ("format", "json")]).await?;
+            if let Some(lyrics) = parse_lyrics_db(&lyrics_body, duration as i32 * 1000) {
+                log::info!("lyricsdb: matched {id} for {} by title, artist and length", q.video_id);
+                return Some(lyrics);
+            }
+        }
+        None
     }
 
     /// The stream's lyrics, and whether it was a clean answer (see `stream_clean`): from the
@@ -929,6 +1041,136 @@ fn stream_form<'a>(q: &Query) -> Vec<(&'a str, String)> {
     }
     form.push(("alwaysFetchMetadata", "false".to_owned()));
     form
+}
+
+/// A YouTube video ID: LyricsDB is keyed by one, so local files and other IDs are skipped.
+fn is_youtube_id(id: &str) -> bool {
+    id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A LyricsDB search hit for `q`, only when its title, artist, length and lyrics flag agree.
+fn db_hit_matches<'a>(q: &Query<'_>, duration: u32, title: &str, artist: &str, hit: &'a Value) -> Option<&'a str> {
+    let id = hit.get("youtubeId").and_then(Value::as_str).filter(|id| is_youtube_id(id))?;
+    if id == q.video_id.trim() || hit.get("hasLyrics").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let dur = hit.get("durationMs").and_then(Value::as_i64)?;
+    if (dur - duration as i64 * 1000).abs() > LYRICS_DB_DUR_TOLERANCE_MS {
+        return None;
+    }
+    let got_title = hit.get("title").and_then(Value::as_str)?;
+    if !db_title_matches(title, got_title) {
+        return None;
+    }
+    let artists = hit.get("artists").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    db_artist_matches(artist, artists).then_some(id)
+}
+
+/// Case, punctuation and parenthesized video suffixes removed for LyricsDB hit gating.
+fn db_norm(s: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0u8;
+    for c in s.chars() {
+        match c {
+            '(' | '[' | '（' | '【' => depth = depth.saturating_add(1),
+            ')' | ']' | '）' | '】' if depth > 0 => depth -= 1,
+            _ if depth == 0 => {
+                if c.is_alphanumeric() {
+                    out.extend(c.to_lowercase());
+                } else {
+                    out.push(' ');
+                }
+            }
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Exact normalized title, or a very close spelling of a real title.
+fn db_title_matches(expected: &str, got: &str) -> bool {
+    let (e, g) = (db_norm(expected), db_norm(got));
+    e == g && !e.is_empty()
+        || (e.chars().count() >= 4 && g.chars().count() >= 4 && similarity(&e, &g) >= LYRICS_DB_SIMILARITY)
+}
+
+/// One of the hit's artists must be the playing song's main artist, not just a substring.
+fn db_artist_matches<'a>(expected: &str, mut artists: impl Iterator<Item = &'a str>) -> bool {
+    let e = db_norm(expected);
+    if e.is_empty() {
+        return false;
+    }
+    artists.any(|a| {
+        let c = db_norm(a);
+        c == e || (e.chars().count() >= 4 && c.chars().count() >= 4 && similarity(&e, &c) >= LYRICS_DB_SIMILARITY)
+    })
+}
+
+/// A tag for a translation shipped with LyricsDB's JSON, which carries no language tag:
+/// kana means Japanese, Han without kana means Chinese, otherwise English. The app matches
+/// this against the listener's translation language.
+fn db_translation_lang(text: &str) -> &'static str {
+    let kana = text.chars().any(|c| matches!(c, '\u{3040}'..='\u{309F}' | '\u{30A0}'..='\u{30FF}'));
+    let han = text.chars().any(|c| matches!(c, '\u{4E00}'..='\u{9FFF}'));
+    if kana { "ja" } else if han { "zh-Hans" } else { "en" }
+}
+
+/// LyricsDB's `format=json` lines: each line is an array of `[agent, startMs, durMs, token]`
+/// word or syllable tokens, followed by an optional translation and romanization string.
+/// Agent 1 is the lead singer, 2 a featured singer, and 3+ background vocals.
+fn parse_lyrics_db(body: &str, song_ms: i32) -> Option<Lyrics> {
+    let rows = serde_json::from_str::<Vec<Value>>(body).ok()?;
+    let mut lines: Vec<Line> = Vec::new();
+    for row in rows {
+        let Some(items) = row.as_array() else { continue };
+        let (mut parts, mut agent, mut extras) = (Vec::new(), None, Vec::new());
+        for item in items {
+            if let Some(t) = item.as_array() {
+                let (Some(a), Some(start), Some(dur), Some(text)) = (
+                    t.first().and_then(Value::as_u64),
+                    t.get(1).and_then(Value::as_i64),
+                    t.get(2).and_then(Value::as_i64),
+                    t.get(3).and_then(Value::as_str),
+                ) else { continue };
+                let bg = a >= 3;
+                parts.push(Part {
+                    start: i32::try_from(start).unwrap_or(0).max(0),
+                    dur: i32::try_from(dur).unwrap_or(0).max(0),
+                    text: text.to_owned(),
+                    bg,
+                });
+                if agent.is_none() {
+                    agent = Some(if a == 1 { "v1" } else { "v2" }.to_owned());
+                }
+            } else if let Some(s) = item.as_str() {
+                extras.push(s);
+            }
+        }
+        let text: String = parts.iter().map(|p| p.text.as_str()).collect();
+        if parts.is_empty() || text.trim().is_empty() {
+            continue;
+        }
+        let start = parts.iter().map(|p| p.start).min().unwrap_or(0);
+        let end = parts.iter().map(|p| p.start.saturating_add(p.dur)).max().unwrap_or(start);
+        lines.push(Line {
+            start,
+            dur: end.saturating_sub(start),
+            text,
+            parts,
+            agent,
+            translations: extras.first().filter(|t| !t.trim().is_empty())
+                .map(|t| vec![(db_translation_lang(t).to_owned(), (*t).to_owned())]).unwrap_or_default(),
+            romanization: extras.get(1).map(|r| r.trim()).filter(|r| !r.is_empty()).map(str::to_owned),
+            ..Default::default()
+        });
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let lines = insert_instrumentals(lines, song_ms);
+    let mut lyrics = Lyrics::new(Provider::LyricsDb, lines, None, vec![])?;
+    lyrics.credit = Some(Credit { source: "LyricsDB".into(), url: LYRICS_DB_CREDIT.into() });
+    Some(lyrics)
 }
 
 /// The lyrics proxy's base URL (ending in `/`), given `YTM_LYRICS_SERVER`'s value: the
@@ -2714,6 +2956,99 @@ mod tests {
         }
         assert!(proxy_down_for(S::NOT_FOUND) && proxy_down_for(S::BAD_GATEWAY) && proxy_down_for(S::SERVICE_UNAVAILABLE));
         assert!(!proxy_down_for(S::TOO_MANY_REQUESTS) && !proxy_down_for(S::OK));
+    }
+
+    #[test]
+    fn lyricsdb_parses_word_tokens_extras_and_credit() {
+        let body = r#"[
+            [[1, 1000, 200, "We're "], [1, 1200, 300, "strangers "], [3, 1600, 100, "oh "], "我们对爱情并不陌生", ""],
+            [[2, 8000, 400, "DY "], "DY rap", "Dee Why"],
+            [[4, 12000, 400, "oh "], "", "o-oh"]
+        ]"#;
+        let got = parse_lyrics_db(body, 12_000).expect("word-synced lyrics");
+        assert_eq!(got.provider, Provider::LyricsDb);
+        assert_eq!(got.sync, Sync::Word);
+        assert_eq!(got.credit, Some(Credit { source: "LyricsDB".into(), url: LYRICS_DB_CREDIT.into() }));
+        assert_eq!(got.lines.len(), 4); // long gaps get instrumental lines
+        assert!(got.lines[1].instrumental);
+        let first = &got.lines[0];
+        assert_eq!((first.start, first.dur), (1000, 700));
+        assert_eq!(first.agent.as_deref(), Some("v1"));
+        assert_eq!(first.text, "We're strangers oh ");
+        assert_eq!(first.parts[0], Part { start: 1000, dur: 200, text: "We're ".into(), bg: false });
+        assert!(first.parts[2].bg);
+        assert_eq!(first.translations, vec![("zh-Hans".into(), "我们对爱情并不陌生".into())]);
+        assert_eq!(first.romanization, None);
+        let second = &got.lines[2];
+        assert_eq!(second.agent.as_deref(), Some("v2"));
+        assert_eq!(second.translations, vec![("en".into(), "DY rap".into())]);
+        assert_eq!(second.romanization.as_deref(), Some("Dee Why"));
+        let third = &got.lines[3];
+        assert_eq!(third.agent.as_deref(), Some("v2"));
+        assert!(third.parts[0].bg);
+        assert!(third.translations.is_empty());
+        assert_eq!(third.romanization.as_deref(), Some("o-oh"));
+        assert_eq!(db_translation_lang("バンクスの夜"), "ja");
+    }
+
+    #[test]
+    fn lyricsdb_skips_empty_and_broken_answers() {
+        for body in ["[]", "{}", r#"[["bad"], ["other"]]"#, r#"[[[1, 1000, 200, "  "]]]"#] {
+            assert!(parse_lyrics_db(body, 10_000).is_none(), "{body}");
+        }
+        assert!(is_youtube_id("dQw4w9WgXcQ"));
+        assert!(is_youtube_id("n89SKAymNfA"));
+        for id in ["", "local-123", r"C:\music\song.mp3", "dQw4w9WgXcQ!"] {
+            assert!(!is_youtube_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn lyricsdb_is_the_first_word_synced_source_and_still_respects_pins() {
+        let order: Vec<_> = Provider::ALL.iter().map(|p| (*p, true)).collect();
+        assert_eq!(Provider::ALL[0], Provider::LyricsDb);
+        assert_eq!(Provider::from_key("lyricsdb"), Some(Provider::LyricsDb));
+        assert_eq!(Provider::LyricsDb.sync(), SyncKind::Word);
+        let body = r#"[[[1, 1000, 200, "la "]]]"#;
+        let set = LyricsSet {
+            sources: vec![parse_lyrics_db(body, 10_000).unwrap(), timed(&[(1000, 500, "la", false)], Sync::Line)],
+            incomplete: false,
+        };
+        assert_eq!(available(&order, &set).first(), Some(&Provider::LyricsDb));
+        assert_eq!(choose(&order, &HashMap::new(), "v", &set), Some(Provider::LyricsDb));
+        assert_eq!(choose(&order, &HashMap::from([("v".into(), Provider::LrclibSynced)]), "v", &set), Some(Provider::LrclibSynced));
+        let off: Vec<_> = order.iter().map(|&(p, _)| (p, p != Provider::LyricsDb)).collect();
+        assert_eq!(choose(&off, &HashMap::new(), "v", &set), Some(Provider::LrclibSynced));
+    }
+
+    #[test]
+    fn lyricsdb_search_hits_are_gated_by_title_artist_and_duration() {
+        let q = Query { video_id: "aaaaaaaaaaa", song: "Ambyar (Official Music Video)", artist: "Didi Kempot", album: None, duration: Some(282), bare_song: "Ambyar", main_artist: "Didi Kempot" };
+        let hit = |id: &str, title: &str, artists: &str, dur: i64, lyrics: bool| {
+            serde_json::json!({ "youtubeId": id, "title": title, "artists": [artists], "durationMs": dur, "hasLyrics": lyrics })
+        };
+        let good = hit("8lhGRZLsc5g", "Ambyar", "Didi Kempot", 282_000, true);
+        assert_eq!(db_hit_matches(&q, 282, "Ambyar", "Didi Kempot", &good), Some("8lhGRZLsc5g"));
+        // A different upload within 3 s of the same length still passes.
+        let close = hit("bbbbbbbbbbb", "Ambyar", "Didi Kempot", 280_500, true);
+        assert_eq!(db_hit_matches(&q, 282, "Ambyar", "Didi Kempot", &close), Some("bbbbbbbbbbb"));
+        for bad in [
+            hit("aaaaaaaaaaa", "Ambyar", "Didi Kempot", 282_000, true), // same ID already missed
+            hit("bbbbbbbbbbb", "Ambyar", "Didi Kempot", 282_000, false), // no lyrics
+            hit("bbbbbbbbbbb", "Ambyar", "Didi Kempot", 290_000, true), // 8 s longer
+            hit("bbbbbbbbbbb", "Ambyar", "Other Singer", 282_000, true), // wrong artist
+            hit("bbbbbbbbbbb", "Some Other Song", "Didi Kempot", 282_000, true), // wrong title
+            hit("bad-id", "Ambyar", "Didi Kempot", 282_000, true), // invalid YouTube ID
+        ] {
+            assert_eq!(db_hit_matches(&q, 282, "Ambyar", "Didi Kempot", &bad), None, "{bad}");
+        }
+        assert_eq!(db_norm("Ambyar (Official Music Video) [Lyrics]"), "ambyar");
+        assert!(db_title_matches("Ambyar", "Ambyar"));
+        assert!(db_title_matches("wis kebacut ambyar", "wis kebacut ambyarr"));
+        assert!(!db_title_matches("A", "B"));
+        assert!(!db_title_matches("Ambyar", "Some Other Song"));
+        assert!(db_artist_matches("Didi Kempot", ["Didi Kempot", "Happy Asmara"].into_iter()));
+        assert!(!db_artist_matches("Didi Kempot", ["Happy Asmara"].into_iter()));
     }
 
     #[test]

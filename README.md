@@ -79,7 +79,7 @@ What makes soniv its own app:
 - **Comments:** turn on Show comments for a Comments tab in Now playing, with replies and animated GIFs. Signed in, you can comment, reply and like too.
 
 **Lyrics and looks**
-- **Karaoke lyrics:** word-by-word lyrics drawn the way the Better Lyrics extension draws them, gathered from public sources (lrc.red, Deezer, QQ Music, KuGou, LRCLib, Unison) with automatic fallback, romanization, translations, per-song timing offsets and a link to the source that provided them.
+- **Karaoke lyrics:** word-by-word lyrics drawn the way the Better Lyrics extension draws them, starting with LyricsDB directly from the app and falling back to public sources through `lyrics.soniv.my.id` (lrc.red, Deezer, QQ Music, KuGou, LRCLib) and Unison, with romanization, translations, per-song timing offsets and a link to the source that provided them.
 - **Sing:** turn the singer down and sing along to any song, taking out all the vocals or only the lead. It runs on your computer after a one-time download.
 - **Animated background:** the album art drifts and pulses with the music behind everything. Go full-screen, or hide the lyrics to see just the artwork. A visualizer can move along the bottom of Now playing.
 - **Dozens of themes:** the app comes with its own soniv and Classic looks, and **Settings › Themes** shows the most popular ones from the community, each a click to install. Many are rebuilt from the [Better Lyrics community themes](https://github.com/better-lyrics/themes), such as Apple Music, Spicy, Spinning Record, reCover and Material 3. Each one restyles the whole app, in light or dark mode, with real frosted glass where the theme has it. Use any bundled or installed font. Find more themes, or share your own, on the [theme marketplace](#theme-marketplace).
@@ -234,7 +234,7 @@ The relay in `server/` is a separate Cloudflare Worker, also in Rust ([workers-r
 ## Notes
 
 - The interface and audio playback are native. Google and Spotify sign-in open temporary system webview windows (WebView2 on Windows, WebKitGTK on Linux).
-- Lyrics come from public sources (lrc.red, Deezer, Better Lyrics' public cache, QQ Music, KuGou, LRCLib and Unison), so availability and word-level timing depend on the track. Translations come from the lyrics when included, otherwise from Unison or Google Translate; machine translations and romanization can be rough.
+- Lyrics come from LyricsDB first, then public sources through `lyrics.soniv.my.id` (lrc.red, Deezer, Better Lyrics' public cache, QQ Music, KuGou, LRCLib) and Unison, so availability and word-level timing depend on the track. Translations come from the lyrics when included, otherwise from Unison or Google Translate; machine translations and romanization can be rough.
 - The first song after launch can take about 5 seconds to start while the app prepares YouTube's player. After that, songs start instantly.
 - Premium-only and age-restricted songs play through your signed-in account. With YouTube Premium they play natively; without it, age-restricted songs fall back to `yt-dlp`, which uses Node.js. If Node.js isn't installed, soniv downloads it once (about 35 MB) the first time it's needed.
 - No audio goes through the Listen together relay. It only passes along what's playing and where; every listener streams the song from YouTube Music themselves.

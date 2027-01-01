@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::lyrics::LyricsSet;
 
-/// Bumped when what an entry holds changes, so old entries read as misses.
-const VERSION: u32 = 1;
+/// Bumped when what an entry holds changes, so old entries read as misses: 2 drops the
+/// pre-LyricsDB entries so they don't mask the new primary source for 28 days.
+const VERSION: u32 = 2;
 /// Custom lyrics are the user's own data, not a disposable cache: they get their own
 /// version, so bumping the cache's never touches them.
 const CUSTOM_VERSION: u32 = 1;
@@ -278,6 +279,20 @@ mod tests {
         let old = Entry { version: VERSION + 1, saved: 0, video_id: "v".to_owned(), netease: false, set: set("x") };
         std::fs::write(c.file("v", false).unwrap(), encode(&old).unwrap()).unwrap();
         assert!(c.load("v", false, 1).is_none());
+        let _ = std::fs::remove_dir_all(&c.dir);
+    }
+
+    #[test]
+    fn pre_lyricsdb_entries_are_dropped_automatically() {
+        assert_eq!(VERSION, 2);
+        assert_eq!(CUSTOM_VERSION, 1);
+        let c = cache("old-lyricsdb");
+        std::fs::create_dir_all(&c.dir).unwrap();
+        let path = c.file("8lhGRZLsc5g", true).unwrap();
+        let old = Entry { version: 1, saved: 0, video_id: "8lhGRZLsc5g".to_owned(), netease: true, set: set("from lrc.red") };
+        std::fs::write(&path, encode(&old).unwrap()).unwrap();
+        assert!(c.load("8lhGRZLsc5g", true, 1).is_none());
+        assert!(!path.exists());
         let _ = std::fs::remove_dir_all(&c.dir);
     }
 

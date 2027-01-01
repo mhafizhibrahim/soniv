@@ -445,6 +445,11 @@ pub fn set_lyric_choice(order: Vec<(Provider, bool)>, pins: HashMap<String, Prov
     *CHOICE.write().unwrap() = Choice { order, pins, offsets };
 }
 
+/// Whether the listener left a lyrics source switched on in Settings.
+pub fn lyrics_source_enabled(provider: Provider) -> bool {
+    CHOICE.read().unwrap().order.iter().find(|(p, _)| *p == provider).is_some_and(|(_, on)| *on)
+}
+
 /// After the listener picks another source for a song: its file's lyrics follow, when
 /// it's downloaded (in the background).
 pub fn lyrics_picked(video_id: &str) {
