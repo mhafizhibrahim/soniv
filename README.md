@@ -12,7 +12,7 @@
   </p>
 
   <p>
-    <a href="https://saweria.co/huezastudios"><img src="https://cdn-sdotid.adg.id/images/f27e80b6-f80f-4b46-b810-02f551a342e8_395x395.png" width="28" alt="Saweria" valign="middle"> saweria.co/huezastudios</a>
+    <a href="https://saweria.co/huezastudios"><img src="docs/readme/saweria-logo-circle.png" width="28" alt="Saweria" valign="middle"> saweria.co/huezastudios</a>
   </p>
 
   <p>
