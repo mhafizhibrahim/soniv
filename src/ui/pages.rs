@@ -10,7 +10,7 @@ use super::arrive;
 use super::widgets::{self, HeaderButton, RowOpts, card, card_sized, chip, h_scroll, h_scroll_widths, named, paint_cover, pill, shelf_arrows, shelf_header, shelf_header_action, track_row};
 use super::find::{ListFind, Sort};
 use super::row_drag::{self, RowDrag};
-use super::{Action, App, LibTab, Page, Selection};
+use super::{Action, App, Dialog, LibTab, Page, Selection};
 use crate::backend::{ArtistReleaseLoad, Collection, PlaylistSort, SearchResults, SearchSection};
 use crate::model::{Card, Link, ShelfKind, Target, Track};
 use crate::theme::{self, icon};
@@ -378,6 +378,8 @@ struct ListCtx<'a> {
     movable: bool,
     page: &'a Page,
     own: bool,
+    /// Rows on Library › Cached can be taken out of the audio cache.
+    cached: bool,
     /// The album the rows are of: rows by just its own artists leave their artist line
     /// out, and the rest link their credits through the album's own songs.
     album: Option<&'a Collection>,
@@ -406,7 +408,7 @@ fn row_artists(song: &[Link], album: Option<&[Link]>, column: bool) -> (bool, bo
 /// or picks it while selecting: Ctrl-click picks one song, Shift-click a run of them.
 #[allow(clippy::too_many_arguments)]
 fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], show_album: bool, number: impl Fn(usize, &Track) -> Option<usize>, cx: ListCtx, acts: &mut Vec<Action>) {
-    let ListCtx { sel, find, drag, movable, page, own, album } = cx;
+    let ListCtx { sel, find, drag, movable, page, own, cached, album } = cx;
     let shown = find.rows(page, tracks);
     let selecting = sel.on(page);
     let plays_col = tracks.iter().any(|t| t.plays.is_some());
@@ -430,7 +432,7 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
             let (album_artists, artist_col) = row_artists(&t.artists, album.map(|c| c.artists.as_slice()), rows.artist_column);
             let o = RowOpts {
                 selected: selecting.then(|| sel.rows.contains(&i)),
-                remove: own.then_some(widgets::PlaylistRemove::PageRow(i)),
+                remove: if cached { Some(widgets::PlaylistRemove::Cached) } else { own.then_some(widgets::PlaylistRemove::PageRow(i)) },
                 plays_col,
                 dur_w,
                 album_artists,
@@ -514,6 +516,7 @@ fn sort_options(page: &Page) -> Vec<(Sort, &'static str)> {
         Page::Library(LibTab::History) => (crate::tr!("ui-recently-played"), true),
         Page::Library(LibTab::Uploads) => (crate::tr!("ui-recently-added"), true),
         Page::Library(LibTab::Downloads) => (crate::tr!("ui-newest-first"), true),
+        Page::Library(LibTab::Cached) => (crate::tr!("ui-recently-played"), true),
         Page::Library(LibTab::Playlists | LibTab::Albums | LibTab::Artists | LibTab::Podcasts) => return vec![(Sort::Default, crate::tr!("ui-recent")), (Sort::Title, "A–Z"), (Sort::TitleDesc, "Z–A")],
         _ => return Vec::new(),
     };
@@ -594,6 +597,7 @@ fn selectable<'a>(app: &'a App, page: &Page) -> Option<(&'a [Track], bool)> {
         Page::Library(LibTab::History) => app.history.as_deref().map(|h| (h, false)),
         Page::Library(LibTab::Uploads) => app.uploads.as_deref().map(|u| (u, false)),
         Page::Library(LibTab::Downloads) => app.downloads.as_deref().map(|d| (d, false)),
+        Page::Library(LibTab::Cached) => app.cached.as_deref().map(|c| (c, false)),
         _ => None,
     }
 }
@@ -1942,7 +1946,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     // And in the custom order, not one of YouTube Music's sorts.
     let suggest = own && o.complete && !matches!(id, "LM" | "SE");
     let movable = own && o.complete && !app.lists.loading(id) && !matches!(id, "LM" | "SE") && c.sorts.iter().all(|s| !s.on || s.manual);
-    list(ui, &rows, &app.liked, tracks, !is_album, number, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable, page: &app.page, own, album: is_album.then_some(c) }, acts);
+    list(ui, &rows, &app.liked, tracks, !is_album, number, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable, page: &app.page, own, cached: false, album: is_album.then_some(c) }, acts);
     if more {
         widgets::skeleton_rows(ui, now, 3);
     }
@@ -2271,7 +2275,10 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     page_title(ui, tr!("nav-library"));
     ui.add_space(12.0);
     let podcasts = app.show_podcasts;
-    let tabs: Vec<LibTab> = LibTab::ALL.into_iter().filter(|t| podcasts || *t != LibTab::Podcasts).collect();
+    let tabs: Vec<LibTab> = LibTab::ALL.into_iter()
+        .filter(|t| podcasts || *t != LibTab::Podcasts)
+        .filter(|t| app.audio_cache || *t != LibTab::Cached)
+        .collect();
     let labels: Vec<&str> = tabs.iter().map(|t| t.label()).collect();
     widgets::chip_row(ui, "library-tabs", &labels, |ui, i| {
         let t = tabs[i];
@@ -2286,8 +2293,8 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
         }
     });
     ui.add_space(12.0);
-    // Downloads are on this computer; the rest is the account's.
-    if !app.logged_in && tab != LibTab::Downloads {
+    // Downloads and Cached are on this computer; the rest is the account's.
+    if !app.logged_in && !matches!(tab, LibTab::Downloads | LibTab::Cached) {
         ui.add_space(10.0);
         widgets::note(ui, crate::tr!("nav-library-sign-in"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim());
         ui.add_space(12.0);
@@ -2327,7 +2334,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 find_box_right(ui, &mut app.find, &mut app.selection, &app.page, h);
             });
             ui.add_space(8.0);
-            list(ui, &rows, &app.liked, h, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None }, &mut app.actions);
+            list(ui, &rows, &app.liked, h, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, cached: false, album: None }, &mut app.actions);
         }
         LibTab::Uploads => {
             ui.horizontal(|ui| {
@@ -2357,7 +2364,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.add_space(20.0);
                 ui.label(RichText::new(crate::tr!("nav-no-uploads")).color(theme::text_dim()));
             }
-            list(ui, &rows, &app.liked, up, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None }, &mut app.actions);
+            list(ui, &rows, &app.liked, up, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, cached: false, album: None }, &mut app.actions);
         }
         LibTab::Downloads => {
             if super::offline_playlists::draw(app, ui, &rows) {
@@ -2412,7 +2419,37 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.label(RichText::new(crate::tr!("nav-no-downloads")).color(theme::text_dim()));
                 return;
             }
-            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None }, &mut app.actions);
+            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, cached: false, album: None }, &mut app.actions);
+        }
+        LibTab::Cached => {
+            let Some(songs) = &app.cached else {
+                placeholder(app, ui, now, 1, 48.0);
+                return;
+            };
+            ui.horizontal(|ui| {
+                if !songs.is_empty() {
+                    if pill(ui, crate::tr!("ui-play"), Some(icon::PLAY), true).clicked() {
+                        app.actions.push(play_all(&app.find, &app.page, songs));
+                    }
+                    if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() {
+                        app.actions.push(Action::Shuffle(songs.clone()));
+                    }
+                    if pill(ui, crate::tr!("nav-cached-clear"), Some(icon::TRASH_2), false).clicked() {
+                        app.dialog = Some(Dialog::ConfirmClearKept);
+                    }
+                    select_pill(ui, &mut app.selection, &app.page);
+                    find_box_right(ui, &mut app.find, &mut app.selection, &app.page, songs);
+                }
+            });
+            ui.add_space(6.0);
+            widgets::note(ui, crate::tr!("nav-cached-desc"), theme::regular(13.0), theme::text_dim());
+            ui.add_space(12.0);
+            if songs.is_empty() {
+                ui.add_space(20.0);
+                ui.label(RichText::new(crate::tr!("nav-no-cached")).color(theme::text_dim()));
+                return;
+            }
+            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, cached: true, album: None }, &mut app.actions);
         }
         // Liked Music, and the songs saved to the library: kept like any playlist.
         LibTab::Songs | LibTab::Saved => {
@@ -2442,7 +2479,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 });
                 ui.add_space(10.0);
             }
-            list(ui, &rows, &app.liked, liked, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None }, &mut app.actions);
+            list(ui, &rows, &app.liked, liked, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, cached: false, album: None }, &mut app.actions);
             if more {
                 widgets::skeleton_rows(ui, now, 3);
             }
@@ -2458,7 +2495,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 LibTab::Albums => &lib.albums,
                 LibTab::Artists => &lib.artists,
                 LibTab::Podcasts => &lib.podcasts,
-                LibTab::Songs | LibTab::Saved | LibTab::History | LibTab::Uploads | LibTab::Downloads => unreachable!(),
+                LibTab::Songs | LibTab::Saved | LibTab::History | LibTab::Uploads | LibTab::Downloads | LibTab::Cached => unreachable!(),
             };
             let page = &app.page;
             ui.horizontal(|ui| {
@@ -4658,8 +4695,12 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
             widgets::menu_popup(&btn).show(|ui| {
                 widgets::menu_body(ui, 200.0);
                 for (_, page) in super::START_PAGES {
-                    // Podcasts is a Library tab only with Settings › Playback › Show podcasts on.
+                    // Podcasts is a Library tab only with Settings › Playback › Show podcasts on,
+                    // and Cached only with Settings › Storage › Keep played songs on disk on.
                     if page == Page::Library(LibTab::Podcasts) && !app.show_podcasts && app.start_page != page {
+                        continue;
+                    }
+                    if page == Page::Library(LibTab::Cached) && !app.audio_cache && app.start_page != page {
                         continue;
                     }
                     if option_row(ui, &super::start_page_label(&page), page == app.start_page).clicked() {

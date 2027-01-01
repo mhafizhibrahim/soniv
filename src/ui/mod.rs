@@ -125,12 +125,14 @@ pub enum LibTab {
     Uploads,
     /// Songs saved on this computer: played from their files, so offline and signed out too.
     Downloads,
+    /// Songs kept on disk as they played (with Settings › Storage › Keep played songs on disk on).
+    Cached,
 }
 
 impl LibTab {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Playlists, Self::Saved, Self::Songs, Self::Albums, Self::Artists,
-        Self::Podcasts, Self::History, Self::Uploads, Self::Downloads,
+        Self::Podcasts, Self::History, Self::Uploads, Self::Downloads, Self::Cached,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -144,6 +146,7 @@ impl LibTab {
             Self::History => crate::tr!("nav-history"),
             Self::Uploads => crate::tr!("nav-uploads"),
             Self::Downloads => crate::tr!("settings-downloads"),
+            Self::Cached => crate::tr!("nav-cached"),
         }
     }
 }
@@ -162,7 +165,7 @@ pub use mini::{init_pill, set_hwnd as set_mini_hwnd};
 
 /// Settings › General › Window › Open on: the pages the app can start on, as saved and
 /// as listed.
-pub(super) const START_PAGES: [(&str, Page); 11] = [
+pub(super) const START_PAGES: [(&str, Page); 12] = [
     ("home", Page::Home),
     ("explore", Page::Explore),
     ("library", Page::Library(LibTab::Playlists)),
@@ -174,6 +177,7 @@ pub(super) const START_PAGES: [(&str, Page); 11] = [
     ("history", Page::Library(LibTab::History)),
     ("uploads", Page::Library(LibTab::Uploads)),
     ("downloads", Page::Library(LibTab::Downloads)),
+    ("cached", Page::Library(LibTab::Cached)),
 ];
 
 fn start_page_label(page: &Page) -> String {
@@ -214,10 +218,11 @@ fn start_choice(saved: &str) -> Page {
 
 /// The page the app opens on: the one picked, or Home when it can't show this time (the
 /// account's Library signed out, Podcasts hidden). The pick itself stays for next time.
-fn start_page(choice: &Page, logged_in: bool, podcasts: bool) -> Page {
+fn start_page(choice: &Page, logged_in: bool, podcasts: bool, audio_cache: bool) -> Page {
     match choice {
         Page::Library(LibTab::Podcasts) if !podcasts => Page::Home,
-        Page::Library(t) if !logged_in && *t != LibTab::Downloads => Page::Home,
+        Page::Library(LibTab::Cached) if !audio_cache => Page::Home,
+        Page::Library(t) if !logged_in && !matches!(t, LibTab::Downloads | LibTab::Cached) => Page::Home,
         p => p.clone(),
     }
 }
@@ -376,6 +381,8 @@ pub enum Action {
     ExportPlaylist { id: String, title: String, format: crate::playlist_export::Format },
     /// Take a song's file out of the downloads folder.
     DeleteDownload(Track),
+    /// Take one song's kept copy out of the audio cache.
+    ForgetKept(String),
     /// Stop a download of many songs, by its `DownloadRun::key`.
     CancelDownload(String),
     /// Keep a playlist downloaded (its songs, and those that join it), or stop.
@@ -444,6 +451,8 @@ enum Dialog {
     ConfirmClearCache,
     /// Clearing the listening history (Settings › Storage), asked about first.
     ConfirmClearHistory,
+    /// Clearing the songs kept on disk (Library › Cached), asked about first.
+    ConfirmClearKept,
     /// Adding one of the user's own audio sources (Settings › Playback › Sources), each
     /// asked about first.
     ConfirmSource(crate::sources::UserSource),
@@ -735,6 +744,10 @@ pub struct App {
     uploads: Option<Vec<Track>>,
     /// Library › Downloads, read from the download index when the tab opens.
     downloads: Option<Vec<Track>>,
+    /// Library › Cached, read from the folder when the tab opens.
+    cached: Option<Vec<Track>>,
+    /// The play, song and title last noted for it (`name_kept_song`).
+    kept_named: Option<(u64, String, String)>,
     /// How many of this session's saves `downloads` has (`downloads::saved_since`).
     downloads_seen: usize,
     offline_playlists: offline_playlists::Snapshots,
@@ -1459,7 +1472,7 @@ impl App {
         // Load 1, which Home waits for (`home_load`).
         backend.request_load(Req::Home(None, home_videos), 1);
         let start_choice = start_choice(&get("start_page").unwrap_or_default());
-        let start = start_page(&start_choice, logged_in, show_podcasts);
+        let start = start_page(&start_choice, logged_in, show_podcasts, audio_cache);
         // Opening on the Library asks for it below, as visiting the page does.
         let start_asks_library = matches!(start, Page::Library(LibTab::Playlists | LibTab::Albums | LibTab::Artists | LibTab::Podcasts));
         if logged_in {
@@ -1564,6 +1577,8 @@ impl App {
             history: None,
             uploads: None,
             downloads: None,
+            cached: None,
+            kept_named: None,
             downloads_seen: 0,
             offline_playlists,
             offline_playlist_scope,
@@ -2198,6 +2213,10 @@ impl App {
                 self.all_downloaded.clear();
                 None
             }
+            Page::Library(LibTab::Cached) => {
+                self.backend.list_kept_songs();
+                None
+            }
             Page::Library(_) if self.logged_in => Some(Req::Library),
             _ => None,
         };
@@ -2213,6 +2232,7 @@ impl App {
             Page::Library(LibTab::Songs) => self.opened(LIKED_MUSIC).is_some(),
             Page::Library(LibTab::Saved) => self.opened(LIBRARY_SONGS).is_some(),
             Page::Library(LibTab::Downloads) => true,
+            Page::Library(LibTab::Cached) => self.cached.is_some(),
             Page::Library(_) => self.library.is_some(),
             _ => false,
         };
@@ -2490,6 +2510,8 @@ impl App {
         use crate::update::State;
         let keep_updates = self.updater.as_ref().is_some_and(|u| matches!(u.state(), State::Downloading { .. } | State::Ready { .. }));
         self.storage.clear(ctx, self.backend.data_dir(), keep_updates);
+        self.cached = None;
+        self.kept_named = None;
     }
 
 
@@ -4468,12 +4490,14 @@ mod start_page_tests {
         assert_eq!(start_choice(""), Page::Home);
         assert_eq!(start_choice("nowhere"), Page::Home);
         let lib = |t| Page::Library(t);
-        assert_eq!(start_page(&lib(LibTab::Playlists), true, false), lib(LibTab::Playlists));
-        assert_eq!(start_page(&lib(LibTab::Playlists), false, false), Page::Home);
-        assert_eq!(start_page(&lib(LibTab::Downloads), false, false), lib(LibTab::Downloads));
-        assert_eq!(start_page(&Page::Explore, false, false), Page::Explore);
-        assert_eq!(start_page(&lib(LibTab::Podcasts), true, false), Page::Home);
-        assert_eq!(start_page(&lib(LibTab::Podcasts), true, true), lib(LibTab::Podcasts));
+        assert_eq!(start_page(&lib(LibTab::Playlists), true, false, false), lib(LibTab::Playlists));
+        assert_eq!(start_page(&lib(LibTab::Playlists), false, false, false), Page::Home);
+        assert_eq!(start_page(&lib(LibTab::Downloads), false, false, false), lib(LibTab::Downloads));
+        assert_eq!(start_page(&lib(LibTab::Cached), false, false, true), lib(LibTab::Cached));
+        assert_eq!(start_page(&lib(LibTab::Cached), true, false, false), Page::Home);
+        assert_eq!(start_page(&Page::Explore, false, false, false), Page::Explore);
+        assert_eq!(start_page(&lib(LibTab::Podcasts), true, false, false), Page::Home);
+        assert_eq!(start_page(&lib(LibTab::Podcasts), true, true, false), lib(LibTab::Podcasts));
     }
 }
 

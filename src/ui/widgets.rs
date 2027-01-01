@@ -1801,6 +1801,8 @@ pub enum PlaylistRemove {
     PageRow(usize),
     /// The row a queued song was played from.
     Queued(std::sync::Arc<super::queue::Row>),
+    /// A song in Library › Cached, taken out of the audio cache.
+    Cached,
 }
 
 /// Whether the song `id` is hidden from its menu (Hide song): the queue skips it.
@@ -1851,11 +1853,15 @@ pub fn song_actions(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, re
     let (resp, picked) = menu_row_at(ui, Some(icon::LIST_PLUS), crate::tr!("ui-add-playlist"), false, None, false);
     add_to_playlist(ui, resp, picked, t, acts);
     if let Some(remove) = remove
-        && menu_action(ui, Some(icon::LIST_MINUS), crate::tr!("ui-remove-playlist"))
+        && menu_action(ui, Some(icon::LIST_MINUS), match remove {
+            PlaylistRemove::Cached => crate::tr!("nav-cached-remove"),
+            _ => crate::tr!("ui-remove-playlist"),
+        })
     {
         acts.push(match remove {
             PlaylistRemove::PageRow(i) => Action::RemoveFromPlaylist(vec![*i]),
             PlaylistRemove::Queued(row) => Action::RemoveQueuedFromPlaylist(row.clone()),
+            PlaylistRemove::Cached => Action::ForgetKept(t.id.clone()),
         });
     }
     // Only a song whose own row, signed in, carried YouTube Music's Save to library toggle:

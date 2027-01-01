@@ -447,6 +447,41 @@ fn schema(db: &Connection) -> rusqlite::Result<i32> {
     db.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
+/// The tracks `ids` are known by in the history, for naming songs kept on disk whose
+/// names weren't noted when they played. Read-only, so it can be called while the
+/// history's own thread writes.
+pub fn songs(data_dir: &Path, ids: &[&str]) -> anyhow::Result<Vec<crate::model::Track>> {
+    use crate::model::{Link, Thumb, Track};
+    let path = data_dir.join(FILE);
+    if ids.is_empty() || !path.exists() {
+        return Ok(Vec::new());
+    }
+    let db = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    db.busy_timeout(Duration::from_secs(2))?;
+    if schema(&db)? < 1 {
+        return Ok(Vec::new());
+    }
+    let mut song = db.prepare("SELECT title, album_id, album, length_ms, art FROM songs WHERE id = ?1")?;
+    let mut artists = db.prepare("SELECT artist_id, name FROM song_artists WHERE song_id = ?1 ORDER BY pos")?;
+    let mut out = Vec::new();
+    for id in ids {
+        let Ok((title, album_id, album, length_ms, art)) = song.query_row([id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, Option<String>>(4)?))
+        }) else { continue };
+        let artist_list = artists.query_map([id], |r| Ok(Link { id: r.get(0)?, name: r.get(1)? })).ok().map(|a| a.flatten().collect()).unwrap_or_default();
+        out.push(Track {
+            id: (*id).to_owned(),
+            title,
+            artists: artist_list,
+            album: album.map(|name| Link { id: album_id, name }),
+            duration: length_ms.map(|ms| (ms / 1000) as u32),
+            thumbs: art.into_iter().map(|url| Thumb { url, width: 120, height: 120 }).collect(),
+            ..Track::default()
+        });
+    }
+    Ok(out)
+}
+
 fn migrate(db: &Connection) -> anyhow::Result<()> {
     if schema(db)? < 1 {
         db.execute_batch(

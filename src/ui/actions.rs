@@ -429,6 +429,7 @@ impl App {
             }
             Action::ExportPlaylist { id, title, format } => self.backend.request(Req::ExportPlaylist { id, title, format }),
             Action::DeleteDownload(t) => self.backend.request(Req::Delete { track: t }),
+            Action::ForgetKept(id) => self.backend.forget_kept_song(id),
             Action::CancelDownload(key) => {
                 // Kept downloaded, it would start again at the next launch.
                 if self.wants_downloaded(&key) {
@@ -626,6 +627,7 @@ impl App {
         match &self.page {
             Page::Library(LibTab::History) => Some(QueueList::History),
             Page::Library(LibTab::Uploads) => Some(QueueList::Uploads),
+            Page::Library(LibTab::Cached) => Some(QueueList::Cached),
             Page::Library(LibTab::Downloads) => Some(match &self.offline_playlist {
                 Some(id) => QueueList::Offline(id.clone()),
                 None => QueueList::Downloads,

@@ -663,6 +663,8 @@ pub enum Resp {
     /// Every album, playlist or selection being downloaded, after one of them moved on.
     /// A finished one (`DownloadRun::finished`) is listed this once.
     Downloads(Vec<DownloadRun>),
+    /// The songs kept on disk as they played (Library › Cached), last played first.
+    KeptSongs(Vec<Track>),
     /// More than `LARGE_DOWNLOAD` songs (`count`) aren't downloaded yet: asked before
     /// sending the same `Req::DownloadMany` again, `confirmed`.
     ConfirmDownload { target: Option<Target>, title: String, tracks: Vec<Track>, count: usize, kept: Option<KeptDownload> },
@@ -4644,6 +4646,42 @@ impl Backend {
         std::thread::spawn(move || {
             let (evicted, left) = crate::audio_cache::trim(&dir, cap);
             log::info!("songs kept on disk: {evicted} trimmed to fit {cap} bytes, {left} bytes kept");
+        });
+    }
+
+    /// `track` plays: note what it's called for Library › Cached, once its name is in.
+    pub fn name_kept_song(&self, track: Track) {
+        let dir = self.data_dir.clone();
+        self.rt.spawn_blocking(move || crate::audio_cache::remember(&dir, &track));
+    }
+
+    /// Read the songs kept on disk, for Library › Cached (`Resp::KeptSongs`).
+    pub fn list_kept_songs(&self) {
+        let (dir, tx, wake) = (self.data_dir.clone(), self.tx.clone(), self.wake.clone());
+        self.rt.spawn_blocking(move || {
+            let songs = crate::audio_cache::tracks(&dir);
+            let _ = tx.send(Resp::KeptSongs(songs));
+            wake();
+        });
+    }
+
+    /// Forget one song's kept copy, then send what's left (`Resp::KeptSongs`).
+    pub fn forget_kept_song(&self, video_id: String) {
+        let (dir, tx, wake) = (self.data_dir.clone(), self.tx.clone(), self.wake.clone());
+        self.rt.spawn_blocking(move || {
+            crate::audio_cache::forget(&dir, &video_id);
+            let _ = tx.send(Resp::KeptSongs(crate::audio_cache::tracks(&dir)));
+            wake();
+        });
+    }
+
+    /// Forget every kept song, then send the empty list (`Resp::KeptSongs`).
+    pub fn clear_kept_songs(&self) {
+        let (dir, tx, wake) = (self.data_dir.clone(), self.tx.clone(), self.wake.clone());
+        self.rt.spawn_blocking(move || {
+            crate::audio_cache::clear(&dir);
+            let _ = tx.send(Resp::KeptSongs(Vec::new()));
+            wake();
         });
     }
 

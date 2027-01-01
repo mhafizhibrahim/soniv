@@ -482,6 +482,16 @@ impl App {
                 }
             }
             Resp::Downloads(runs) => self.on_download_runs(runs),
+            Resp::KeptSongs(t) => {
+                // The picked rows are by place: not other songs' now.
+                if self.selection.page == Some(Page::Library(LibTab::Cached)) && self.cached.as_ref() != Some(&t) {
+                    self.selection.clear();
+                }
+                self.cached = Some(t);
+                if self.page == Page::Library(LibTab::Cached) {
+                    self.loading = false;
+                }
+            }
             Resp::KeptDownloadChecked(kept) => self.kept_download_checked(kept),
             Resp::ConfirmDownload { target, title, tracks, count, kept } => {
                 if kept.as_ref().is_some_and(|k| !self.kept_pending.get(&k.id).is_some_and(|p| p.same(k))) {
