@@ -308,6 +308,13 @@ impl App {
             }
             return;
         }
+        if matches!(self.dialog, Some(Dialog::PairSonivLink)) {
+            if !super::soniv_link::pair_dialog(self, ctx) {
+                self.dialog = None;
+                self.soniv_link.drop_code();
+            }
+            return;
+        }
         let Some(mut dialog) = self.dialog.take() else { return };
         let accent = self.accent_color();
         // The lyrics search is a fixed-size window rather than a modal: its body changes
@@ -370,6 +377,7 @@ impl App {
             }
             Dialog::ManualLyrics(_) => crate::tr!("dialog-lyrics-title"),
             Dialog::AlbumCover(_) => crate::tr!("ui-preview-album-cover"),
+            Dialog::PairSonivLink => crate::tr!("dialog-pair-title"),
         }.to_owned();
         // A distinct area id per dialog kind. egui keeps an area's previous size when its
         // content shrinks, so a small dialog opened after a big one (the duplicates
@@ -394,7 +402,7 @@ impl App {
                 Dialog::Description { .. } => 8,
                 Dialog::ManualLyrics(_) => 9,
                 Dialog::ThemeUpdates(_) => 10,
-                Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearKept | Dialog::ConfirmClearRecognized | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) => 6,
+                Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearKept | Dialog::ConfirmClearRecognized | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) | Dialog::PairSonivLink => 6,
             },
         ));
         // The same modal card as "Delete playlist?" and the update dialog.
@@ -535,7 +543,7 @@ impl App {
                     }
                     Dialog::Description { text, .. } => done = description_dialog(ui, text),
                     Dialog::ThemeUpdates(asked) => done = self.theme_updates_dialog(ui, asked, accent),
-                    Dialog::ManualLyrics(_) | Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearKept | Dialog::ConfirmClearRecognized | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) => unreachable!("drawn on their own, above"),
+                    Dialog::ManualLyrics(_) | Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearKept | Dialog::ConfirmClearRecognized | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) | Dialog::PairSonivLink => unreachable!("drawn on their own, above"),
                 }
             });
         });
@@ -948,7 +956,7 @@ fn lyrics_search_stays(song_changed: bool, body_done: bool, closed: bool) -> boo
     !(song_changed || body_done || closed)
 }
 
-fn dialog_buttons(ui: &mut Ui, primary: &str, middle: Option<&str>, enabled: bool, accent: Color32) -> (bool, bool, bool) {
+pub(super) fn dialog_buttons(ui: &mut Ui, primary: &str, middle: Option<&str>, enabled: bool, accent: Color32) -> (bool, bool, bool) {
     dialog_buttons_or(ui, primary, middle, crate::tr!("ui-cancel"), enabled, accent)
 }
 
@@ -1328,7 +1336,7 @@ fn question(ctx: &egui::Context, heading: &str, body: &str, label: &str, accent:
 
 /// Whether `modal` was closed without an answer. Escape is for the one on top only: under
 /// another, it stays.
-fn dismissed<T>(modal: &egui::ModalResponse<T>) -> bool {
+pub(super) fn dismissed<T>(modal: &egui::ModalResponse<T>) -> bool {
     modal.should_close() || modal.is_top_modal && modal.response.ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 

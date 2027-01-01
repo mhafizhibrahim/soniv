@@ -51,6 +51,7 @@ mod shell;
 mod shuffle;
 mod snow;
 mod sing;
+mod soniv_link;
 mod titlebar;
 mod volume_wheel;
 pub use titlebar::{custom as custom_titlebar, init as init_titlebar, inset as titlebar_inset, set_hwnd as set_titlebar_hwnd};
@@ -468,6 +469,8 @@ enum Dialog {
     ConfirmClearKept,
     /// Clearing Library › Recognized, asked about first.
     ConfirmClearRecognized,
+    /// The pairing code shown here and on the other device, for Settings › Connections.
+    PairSonivLink,
     /// Adding one of the user's own audio sources (Settings › Playback › Sources), each
     /// asked about first.
     ConfirmSource(crate::sources::UserSource),
@@ -612,6 +615,10 @@ pub struct App {
     /// Local WebSocket for a Stream Deck plugin. Off until Connections enables it.
     remote: crate::remote::Remote,
     remote_enabled: bool,
+    /// LAN-only pairing and encrypted control with another Soniv device. Off until
+    /// Connections enables it.
+    soniv_link: crate::soniv_link::Link,
+    link_enabled: bool,
     /// The Last.fm account scrobbles go to; a sign-in in progress and its outcome.
     lastfm_user: Option<String>,
     lastfm_busy: Arc<AtomicBool>,
@@ -1439,6 +1446,7 @@ impl App {
         theme::set_lyric_font_choice(&get("lyric_font").unwrap_or_default());
         let discord_enabled = get("discord_enabled").is_none_or(|v| v == "1");
         let remote_enabled = get("remote_enabled").is_some_and(|v| v == "1");
+        let link_enabled = get("link_enabled").is_some_and(|v| v == "1");
         let sing_on = get("sing_on").is_some_and(|v| v == "1");
         let sing_model = get("sing_model");
         let app_icon = crate::appicon::load(backend.data_dir());
@@ -1506,6 +1514,7 @@ impl App {
         };
         let hotkeys = hotkeys::State::new(backend.data_dir());
         let (pinned_a, pinned_b) = distinct_pins(pinned(get("pinned_a"), get("pinned_a_name")), pinned(get("pinned_b"), get("pinned_b_name")));
+        let soniv_link = crate::soniv_link::Link::new(backend.data_dir());
         let mut app = Self {
             song_sound: song_sound::SongSound::load(backend.data_dir()),
             backend,
@@ -1520,6 +1529,8 @@ impl App {
             artist_pics: HashMap::new(),
             remote: crate::remote::Remote::new(),
             remote_enabled,
+            soniv_link,
+            link_enabled,
             lastfm_user: crate::lastfm::user(),
             lastfm_busy: Default::default(),
             lastfm_result: Default::default(),
@@ -2859,6 +2870,7 @@ impl eframe::App for App {
             self.restore_art();
         }
         self.sync_remote(ctx);
+        self.sync_link(ctx);
         self.sync_speaker_search(ctx);
         self.sync_song_sound();
         self.sync_tempo();
@@ -3654,6 +3666,7 @@ impl App {
         storage.set_string("discord_enabled", b(self.discord_enabled));
         storage.set_string("discord", serde_json::to_string(&self.discord_prefs).unwrap_or_default());
         storage.set_string("remote_enabled", b(self.remote_enabled));
+        storage.set_string("link_enabled", b(self.link_enabled));
         storage.set_string("default_theme", b(false));
         storage.set_string("christmas_default", "1".to_owned());
         if dev_var("YTM_APPEARANCE").is_none() {

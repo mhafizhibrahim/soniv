@@ -446,6 +446,22 @@ settings-app-icon-warp = Warp
 
 ## Connections
 
+settings-link-title = Soniv Link
+settings-link = Soniv Link
+settings-link-desc = Control playback from another Soniv device on your home network. Only works on the same network.
+settings-link-pair = Pair a device
+settings-link-pair-desc = Show a code to pair another device on this network.
+settings-link-show-code = Show pairing code
+settings-link-forget = Forget
+settings-link-here-now = Connected now
+settings-link-just-now = Connected just now
+settings-link-last-seen = { $ago ->
+    [one] Last seen { $ago } second ago
+   *[other] Last seen { $ago } seconds ago
+}
+settings-link-paired = Paired with { $name }.
+settings-link-connected = { $name } connected to Soniv Link.
+settings-link-disconnected = { $name } left Soniv Link.
 settings-stream-deck = Stream Deck
 settings-stream-deck-desc = Let a Stream Deck plugin on this computer control playback.
 settings-lastfm-connected = Scrobbling what you play to { $name }'s profile.

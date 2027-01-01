@@ -187,7 +187,7 @@ impl App {
         }
     }
 
-    fn on_remote(&mut self, cmd: Cmd) {
+    pub(super) fn on_remote(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Toggle => self.toggle(),
             Cmd::Next => self.next(),

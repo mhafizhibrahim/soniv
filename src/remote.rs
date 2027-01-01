@@ -443,7 +443,7 @@ fn video_id(v: &Value) -> Option<String> {
 }
 
 /// `None` for a frame that isn't a command. The connection stays up.
-fn parse_cmd(text: &str) -> Option<Cmd> {
+pub(crate) fn parse_cmd(text: &str) -> Option<Cmd> {
     let v: Value = serde_json::from_str(text).ok()?;
     let cmd = v.get("cmd")?.as_str()?;
     let value = v.get("value");

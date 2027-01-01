@@ -195,6 +195,66 @@ impl App {
         }
     }
 
+    /// Mirror playback to paired Soniv Link devices over the LAN, and handle their commands.
+    /// Runs every frame like `sync_remote`; devices are told only when the state changes.
+    pub(super) fn sync_link(&mut self, ctx: &egui::Context) {
+        if !self.link_enabled {
+            if self.soniv_link.is_running() {
+                self.soniv_link.stop();
+                self.dialog = None;
+            }
+            return;
+        }
+        if !self.soniv_link.is_running() {
+            let wake = ctx.clone();
+            self.soniv_link.start(move || wake.request_repaint());
+        }
+        let up_next = self.remote.up_next(self.queue.entries.iter().map(|e| &e.track), self.queue.index);
+        let track = self.playing_track();
+        let snap = crate::remote::Snapshot {
+            id: track.map(|t| t.id.clone()),
+            index: self.queue.index,
+            title: track.map(|t| t.title.clone()).unwrap_or_default(),
+            artist: track.map(|t| t.artist_line()).unwrap_or_default(),
+            album: track.and_then(|t| t.album.as_ref().map(|a| a.name.clone())),
+            cover_url: track.and_then(backend::art_url),
+            playing: self.playing(),
+            liked: self.heard_liked(),
+            disliked: track.is_some_and(|t| self.ratings.get(&t.id) == Some(crate::ytm::SongRating::Dislike)),
+            repeat: match self.queue.repeat {
+                super::Repeat::Off => crate::remote::RepeatMode::Off,
+                super::Repeat::All => crate::remote::RepeatMode::All,
+                super::Repeat::One => crate::remote::RepeatMode::One,
+            },
+            shuffle: self.queue.shuffled(),
+            volume: (self.audio.volume() * 100.0).round() / 100.0,
+            position: self.audio.status.position().as_secs(),
+            duration: self.audio.status.duration().map(|d| d.as_secs()).unwrap_or(0),
+            up_next,
+        };
+        self.soniv_link.publish(snap);
+        for cmd in self.soniv_link.drain_cmds() {
+            self.on_remote(cmd);
+        }
+        for ev in self.soniv_link.drain_events() {
+            match ev {
+                crate::soniv_link::Event::Paired { name } => {
+                    self.toast(crate::tr!("settings-link-paired", name = name.as_str()));
+                    self.dialog = None;
+                }
+                crate::soniv_link::Event::Connected { name } => {
+                    self.toast(crate::tr!("settings-link-connected", name = name.as_str()));
+                }
+                crate::soniv_link::Event::Disconnected { name } => {
+                    self.toast(crate::tr!("settings-link-disconnected", name = name.as_str()));
+                }
+            }
+        }
+        if self.playing() && self.soniv_link.has_peers() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+    }
+
     /// Tell Last.fm and ListenBrainz what's playing, and scrobble it once it has played
     /// half its length or 4 minutes (songs under 30 s don't count). Runs every frame, like
     /// Discord's.

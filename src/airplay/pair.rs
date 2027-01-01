@@ -74,7 +74,7 @@ const N_3072: &str = concat!(
     "BBE117577A615D6C770988C0BAD946E208E24FA074E5AB3143DB5BFCE0FD108E4B82D120A93AD2CAFFFFFFFFFFFFFFFF",
 );
 
-fn group() -> &'static (BigUint, BigUint) {
+pub fn group() -> &'static (BigUint, BigUint) {
     static GROUP: std::sync::LazyLock<(BigUint, BigUint)> = std::sync::LazyLock::new(|| (BigUint::parse_bytes(N_3072.as_bytes(), 16).expect("a valid prime"), BigUint::from(5u32)));
     &GROUP
 }
@@ -88,7 +88,7 @@ fn h(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 /// `n` as big-endian bytes, as long as the group's prime.
-fn pad(n: &BigUint, len: usize) -> Vec<u8> {
+pub fn pad(n: &BigUint, len: usize) -> Vec<u8> {
     let b = n.to_bytes_be();
     let mut out = vec![0; len.saturating_sub(b.len())];
     out.extend_from_slice(&b);
@@ -150,7 +150,7 @@ fn nonce(n: u64) -> [u8; 12] {
     out
 }
 
-fn derive(key: &[u8], salt: &[u8], info: &[u8]) -> [u8; 32] {
+pub fn derive(key: &[u8], salt: &[u8], info: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     hkdf::Hkdf::<Sha512>::new(Some(salt), key).expand(info, &mut out).expect("32 bytes is a valid length");
     out
@@ -172,7 +172,7 @@ impl Cipher {
         Self::with(write, read)
     }
 
-    fn with(write: [u8; 32], read: [u8; 32]) -> Self {
+    pub fn with(write: [u8; 32], read: [u8; 32]) -> Self {
         Self { write: ChaCha20Poly1305::new(&write.into()), read: ChaCha20Poly1305::new(&read.into()), written: 0, read_count: 0 }
     }
 

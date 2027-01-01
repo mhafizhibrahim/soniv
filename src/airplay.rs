@@ -21,7 +21,7 @@ use anyhow::{Context, anyhow, bail};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
 mod ap2;
-mod pair;
+pub(crate) mod pair;
 
 /// What a speaker picked was saved as before "Play on": this and its mDNS name (see
 /// `destination::Destination::parse`).

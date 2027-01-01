@@ -3062,6 +3062,7 @@ fn settings_tab(app: &mut App, ui: &mut Ui, tab: SettingsTab) {
         SettingsTab::AppIcon => settings_app_icon(app, ui),
         SettingsTab::Account => settings_account(app, ui),
         SettingsTab::Connections => {
+            super::soniv_link::settings(app, ui);
             settings_connections(app, ui);
             super::transfer::settings_section(app, ui);
         }
