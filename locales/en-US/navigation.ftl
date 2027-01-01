@@ -84,3 +84,6 @@ nav-cached-desc = Songs kept on this computer as you played them. They play from
 nav-no-cached = No cached songs yet
 nav-cached-remove = Remove from cache
 nav-cached-clear = Clear cached songs
+nav-recognized = Recognized
+nav-recognized-desc = Songs identified by Recognize song, kept on this computer.
+nav-no-recognized = No recognized songs yet

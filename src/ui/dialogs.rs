@@ -216,6 +216,18 @@ impl App {
             match confirm(ctx, crate::tr!("dialog-clear-history-title"), crate::tr!("dialog-clear-history-body"), crate::tr!("settings-clear"), crate::tr!("settings-clear-history")) {
                 Some(true) => {
                     self.listening.clear();
+                    self.recognized.clear();
+                    self.dialog = None;
+                }
+                Some(false) => self.dialog = None,
+                None => {}
+            }
+            return;
+        }
+        if let Some(Dialog::ConfirmClearRecognized) = &self.dialog {
+            match confirm(ctx, crate::tr!("dialog-clear-recognized-title"), crate::tr!("dialog-clear-recognized-body"), crate::tr!("settings-clear"), crate::tr!("dialog-clear-recognized")) {
+                Some(true) => {
+                    self.recognized.clear();
                     self.dialog = None;
                 }
                 Some(false) => self.dialog = None,
@@ -345,6 +357,7 @@ impl App {
             Dialog::ConfirmClearCache => crate::tr!("settings-clear-cache"),
             Dialog::ConfirmClearHistory => crate::tr!("settings-clear-history"),
             Dialog::ConfirmClearKept => crate::tr!("nav-cached-clear"),
+            Dialog::ConfirmClearRecognized => crate::tr!("dialog-clear-recognized"),
             Dialog::ConfirmSource(_) => crate::tr!("dialog-add-source"),
             Dialog::ConfirmTheme(_) => crate::tr!("dialog-theme-link-title"),
             Dialog::ConfirmAddDuplicates { .. } => crate::tr!("dialog-add-duplicates-title"),
@@ -381,7 +394,7 @@ impl App {
                 Dialog::Description { .. } => 8,
                 Dialog::ManualLyrics(_) => 9,
                 Dialog::ThemeUpdates(_) => 10,
-                Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearKept | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) => 6,
+                Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearKept | Dialog::ConfirmClearRecognized | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) => 6,
             },
         ));
         // The same modal card as "Delete playlist?" and the update dialog.
@@ -522,7 +535,7 @@ impl App {
                     }
                     Dialog::Description { text, .. } => done = description_dialog(ui, text),
                     Dialog::ThemeUpdates(asked) => done = self.theme_updates_dialog(ui, asked, accent),
-                    Dialog::ManualLyrics(_) | Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearKept | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) => unreachable!("drawn on their own, above"),
+                    Dialog::ManualLyrics(_) | Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearKept | Dialog::ConfirmClearRecognized | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) => unreachable!("drawn on their own, above"),
                 }
             });
         });

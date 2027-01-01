@@ -37,6 +37,8 @@ pub enum QueueList {
     Downloads,
     /// Songs kept on disk as they played, on the Cached tab.
     Cached,
+    /// What Recognize song found, on the Recognized tab.
+    Recognized,
     /// A playlist kept downloaded, on the Downloads tab.
     Offline(String),
 }
@@ -58,7 +60,7 @@ impl QueueList {
             Self::Album(id) => Some(Target::Album(id.clone())),
             Self::Playlist(id) => Some(Target::Playlist(id.clone())),
             Self::Artist(id) => Some(Target::Artist(id.clone())),
-            Self::History | Self::Uploads | Self::Downloads | Self::Cached | Self::Offline(_) => None,
+            Self::History | Self::Uploads | Self::Downloads | Self::Cached | Self::Recognized | Self::Offline(_) => None,
         }
     }
 }
