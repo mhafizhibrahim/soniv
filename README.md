@@ -9,6 +9,7 @@
     <a href="https://github.com/mhafizhibrahim/soniv/releases"><img src="https://img.shields.io/github/downloads/mhafizhibrahim/soniv/total?style=flat-square&color=ff4e45" alt="Downloads"></a>
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-333?style=flat-square" alt="Platforms">
     <a href="LICENSE"><img src="https://img.shields.io/github/license/mhafizhibrahim/soniv?style=flat-square&color=333" alt="License: GPL-3.0"></a>
+    <a href="https://saweria.co/huezastudios"><img src="https://img.shields.io/badge/Saweria-Dukung_Soniv-ffa500?style=flat-square" alt="Dukung Soniv di Saweria"></a>
   </p>
 
   <p>
