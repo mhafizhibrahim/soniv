@@ -259,7 +259,7 @@ html:not(.gl) .orbit { animation: arrive .8s ease-out; }
 .bars dt { font-size: clamp(17px, 1.5vw, 22px); font-weight: 600; } .bars dd { font-size: clamp(22px, 2.1vw, 36px); }
 .bars div::after { content: ""; grid-column: 1 / -1; height: clamp(22px, 4vh, 40px); width: calc(var(--n) / 638 * 100%); border-radius: var(--pill); background: #2a2b32; }
 .bars .us::after { background: var(--acc); } .bars .us dd { font-size: clamp(38px, 5.6vw, 100px); color: var(--acc); } .bars .us dt { padding-bottom: .5em; }
-.bars + .note { margin-top: 26px; }
+.bars + .note, .end-os + .note { margin-top: 26px; }
 
 /* with room, each bar holds its own name and number, and soniv's stand beside its short one */
 @media (min-width: 600px) {
