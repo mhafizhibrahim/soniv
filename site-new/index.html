@@ -32,19 +32,19 @@
       else if (!document.hidden && !--left) { clearInterval(id); d.classList.add("still"); }
     }, 250);
   }
-  // home.js sets aeriReady when it has run. While it is late (a slow phone connection), the page shows all its text and
+  // home.js sets sonivReady when it has run. While it is late (a slow phone connection), the page shows all its text and
   // stops waiting for the scene ("slow"), and home.js carries on from there. If it fails or stalls, the page shows itself
   // plainly. The reader stays at the same section.
-  window.aeriShow = function (how) {
+  window.sonivShow = function (how) {
     var all = document.querySelectorAll("main > section"), at = null, off = 0, i, y;
     for (i = 0; i < all.length; i++) if ((y = all[i].getBoundingClientRect().top) <= 120 && scrollY > 0) { at = all[i]; off = y; }
     d.className = how;
     if (at) scrollBy(0, at.getBoundingClientRect().top - Math.max(off, 120 - at.offsetHeight));
   };
-  var late = function (how) { if (!window.aeriReady && !/plain/.test(d.className)) window.aeriShow(how); };
-  window.aeriPlain = function () { late("no-js plain"); };
+  var late = function (how) { if (!window.sonivReady && !/plain/.test(d.className)) window.sonivShow(how); };
+  window.sonivPlain = function () { late("no-js plain"); };
   setTimeout(function () { late("js slow"); }, 5000);
-  setTimeout(window.aeriPlain, 25000);
+  setTimeout(window.sonivPlain, 25000);
 })(document.documentElement, navigator);
 </script>
 
@@ -495,7 +495,7 @@
   <p class="end-legal">soniv is an independent, unofficial music player. It isn't affiliated with or endorsed by YouTube or Google. Many themes are adapted from the <a href="https://github.com/better-lyrics/themes" rel="noopener">Better Lyrics theme store</a>, with credit to each creator. Album art in screenshots belongs to its owners.</p>
 </footer></footer>
 
-<script src="home.js?v=__V__" onerror="aeriPlain()" data-three="vendor/three.min.js?v=__V__" data-scene="scene.js?v=__V__" data-lenis="vendor/lenis.min.js?v=__V__" defer></script>
+<script src="home.js?v=__V__" onerror="sonivPlain()" data-three="vendor/three.min.js?v=__V__" data-scene="scene.js?v=__V__" data-lenis="vendor/lenis.min.js?v=__V__" defer></script>
 <script src="demo.js?v=__V__" defer></script>
 <script src="ending.js?v=__V__" defer></script>
 </body>

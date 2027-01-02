@@ -2,7 +2,7 @@
    fringing, vignette, dust), a dive onto one of them, and that window changing theme in slices.
    Loaded by home.js right after the first paint, with three.js r159 as window.THREE. home.js decides which theme is on
    (look) and moves the page (drive); this file only draws. */
-window.aeriScene = async ({ canvas, looks, look, at, caption, drive, dock, arrive, bitmap, pics, signal, onLost }) => {
+window.sonivScene = async ({ canvas, looks, look, at, caption, drive, dock, arrive, bitmap, pics, signal, onLost }) => {
   if (signal.aborted) throw new Error("too late");
   const T = window.THREE;
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, k) => a + (b - a) * k;
@@ -314,7 +314,7 @@ window.aeriScene = async ({ canvas, looks, look, at, caption, drive, dock, arriv
   Promise.allSettled(passes).then(() => { built = true; if (dead) free(); });
   await Promise.all([enough, ...passes]);
   if (dead) return { running: () => false };
-  word.material.map = front.material.map = wordTex("AERI"); fit();
+  word.material.map = front.material.map = wordTex("SONIV"); fit();
   // One picture goes up per frame, so that starting never holds the page still. Flying in, they do so on the way.
   if (arrive() !== "fly") while (come.length && !dead) { join(come.shift(), -FLY); await new Promise((ok) => (document.hidden ? setTimeout(ok) : requestAnimationFrame(ok))); }
   way = arrive();

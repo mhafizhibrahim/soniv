@@ -16,7 +16,7 @@
   /* ---------------- the name in the footer ---------------- */
   const mark = $("[data-mark]");
   if (mark) {
-    // [picture, height of the picture in letters, the part that shows, what it looks like from afar]. The first four are the
+    // [picture, height of the picture in letters, the part that shows, what it looks like from afar]. The first five are the
     // ones the letters start with (home.css has them too, for when this doesn't run). None may be dark all over.
     const PICS = [
       ["np-purple-power", 170, "44% 34%", "stripes"], ["home-dynamic-remix", 190, "30% 18%", "sky"], ["home-petal", 190, "62% 72%", "plum"], ["np-dynamic-background-blue-fanty-edit", 170, "64% 36%", "blue"],
@@ -48,7 +48,7 @@
     };
     let turn = 0, next = letters.length - 1;
     // the next theme that looks different from the other three letters, if possible one whose picture is free. There is always
-    // one: five looks, four letters.
+    // one: seven looks, five letters.
     const spare = (l) => {
       const free = PICS.map((_, i) => (next + 1 + i) % PICS.length).filter((n) => n !== l.pic && !letters.some((x) => x !== l && PICS[x.pic][3] === PICS[n][3]));
       return next = free.find((n) => idle(n, l)) ?? free[0];
@@ -84,11 +84,11 @@
 
     // by themselves they change one after another, while nobody is pointing at them
     let on = false, over = false, id = 0;
-    const order = [2, 0, 3, 1];
+    const order = [2, 0, 4, 1, 3];
     const wait = (ms) => { clearTimeout(id); if (on && !over && !reduced.matches) id = setTimeout(tick, ms); };
     const tick = () => {
       if (letters.some((l) => l.busy)) return wait(300);
-      change(letters[order[turn++ % 4]]); wait(EVERY);
+      change(letters[order[turn++ % 5]]); wait(EVERY);
     };
     mark.addEventListener("pointerenter", () => { over = true; clearTimeout(id); });
     mark.addEventListener("pointerleave", () => { over = false; wait(AFTER); });
@@ -104,5 +104,5 @@
     });
   }
 
-  window.aeriEnding = true; // see the end of home.js
+  window.sonivEnding = true; // see the end of home.js
 })();

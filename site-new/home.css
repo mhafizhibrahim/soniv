@@ -1,4 +1,4 @@
-/* Aeri home page. Look and WebGL scene by Suko, built out from there.
+/* soniv home page. Look and WebGL scene by Suko, built out from there.
    Shapes: controls are pills (--pill), panels 20px (--r-l), app windows and pictures 12px (--r-m), tiny things 6px (--r-s). */
 @font-face { font-family: Archivo; src: url(fonts/archivo.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 
@@ -261,7 +261,7 @@ html:not(.gl) .orbit { animation: arrive .8s ease-out; }
 .bars .us::after { background: var(--acc); } .bars .us dd { font-size: clamp(38px, 5.6vw, 100px); color: var(--acc); } .bars .us dt { padding-bottom: .5em; }
 .bars + .note { margin-top: 26px; }
 
-/* with room, each bar holds its own name and number, and Aeri's stand beside its short one */
+/* with room, each bar holds its own name and number, and soniv's stand beside its short one */
 @media (min-width: 600px) {
   .bars { --h: clamp(38px, 3.7vw, 62px); gap: 12px; }
   .bars div { display: flex; align-items: center; justify-content: space-between; gap: 20px; width: calc(var(--n) / 638 * 100%); min-height: var(--h); padding: 0 clamp(20px, 2vw, 36px); border-radius: var(--pill); background: #2a2b32; }
@@ -401,12 +401,13 @@ html:not(.gl) .orbit { animation: arrive .8s ease-out; }
 .end-legal { padding: 0 var(--pad) clamp(28px, 5vh, 56px); max-width: 78em; font-size: 15px; line-height: 1.55; color: var(--mute); text-wrap: pretty; } .end-legal a { color: var(--soft); }
 /* the name across the page. Each letter is a window onto one theme: plain pictures, and over them a cover in the page's
    color with the letters cut out, so a swap is a fade of a picture and nothing has to be clipped while it runs. */
-.end-mark { position: relative; aspect-ratio: 419 / 100; margin: calc(clamp(24px, 5vh, 56px) + 7.3%) var(--pad) clamp(24px, 4vh, 44px); /* 7.3%: the ghost, under the text and the links */ user-select: none; -webkit-user-select: none; }
+.end-mark { position: relative; aspect-ratio: 500 / 100; margin: calc(clamp(24px, 5vh, 56px) + 7.3%) var(--pad) clamp(24px, 4vh, 44px); /* 7.3%: the ghost, under the text and the links */ user-select: none; -webkit-user-select: none; }
 .end-l { position: absolute; top: 0; height: 100%; overflow: hidden; background: #2b2c34; isolation: isolate; }
-.end-l:nth-of-type(1) { left: 0%; width: 31.324%; }
-.end-l:nth-of-type(2) { left: 33.4%; width: 25.157%; }
-.end-l:nth-of-type(3) { left: 61.968%; width: 28.172%; }
-.end-l:nth-of-type(4) { left: 92.932%; width: 7.068%; }
+.end-l:nth-of-type(1) { left: 2%; width: 19.4%; }
+.end-l:nth-of-type(2) { left: 22.4%; width: 20.2%; }
+.end-l:nth-of-type(3) { left: 43.6%; width: 20.2%; }
+.end-l:nth-of-type(4) { left: 64.8%; width: 8%; }
+.end-l:nth-of-type(5) { left: 73.8%; width: 22%; }
 .end-l i { position: absolute; inset: 0; overflow: hidden; will-change: opacity; background: var(--at, 50% 50%) / auto var(--zoom, 150%) no-repeat; } .end-l i + i { opacity: 0; }
 .end-l img { position: absolute; left: var(--px); top: var(--py); width: auto; max-width: none; height: var(--zoom); transform: translate(calc(var(--px) * -1), calc(var(--py) * -1)); }
 .end-mark svg { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; will-change: transform; }
@@ -419,6 +420,7 @@ html:is(:not(.js), .no-ending) .end-l i:first-of-type { background-image: url(im
 html:is(:not(.js), .no-ending) .end-l:nth-of-type(2) i:first-of-type { background-image: url(img/looks/home-dynamic-remix-1600.webp); --zoom: 190%; --at: 30% 18%; }
 html:is(:not(.js), .no-ending) .end-l:nth-of-type(3) i:first-of-type { background-image: url(img/looks/home-petal-1600.webp); --zoom: 190%; --at: 62% 72%; }
 html:is(:not(.js), .no-ending) .end-l:nth-of-type(4) i:first-of-type { background-image: url(img/looks/np-dynamic-background-blue-fanty-edit-1600.webp); --zoom: 170%; --at: 64% 36%; }
+html:is(:not(.js), .no-ending) .end-l:nth-of-type(5) i:first-of-type { background-image: url(img/looks/np-aeri-1600.webp); --zoom: 150%; --at: 16% 20%; }
 
 /* ---------- the end, narrower ---------- */
 @media (min-width: 900px) and (max-width: 1199px) {

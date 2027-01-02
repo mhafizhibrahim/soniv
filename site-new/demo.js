@@ -232,7 +232,7 @@ void main(){
     addEventListener("resize", layout);
     document.fonts?.ready.then(() => { drawDemoCover($("[data-cover]", player)); warp && warp.upload(cover); layout(); });
     render(); paintLines();
-    if (window.aeriDemo) { window.aeriDemo(); layout(); } // takes the place of the still picture, if that is there (home.js)
+    if (window.sonivDemo) { window.sonivDemo(); layout(); } // takes the place of the still picture, if that is there (home.js)
   }
 
 })();

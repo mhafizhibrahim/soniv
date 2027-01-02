@@ -1,4 +1,4 @@
-/* Aeri home page. No framework, no build step. The WebGL scene is in scene.js, the lyrics demo in demo.js,
+/* soniv home page. No framework, no build step. The WebGL scene is in scene.js, the lyrics demo in demo.js,
    the name in the footer in ending.js. */
 (() => {
   "use strict";
@@ -11,7 +11,7 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   // this file came so late that the page already shows all its text (see the head script): carry on, without fading text in
   const late = /no-js|slow/.test(root.className);
-  if (late) { $$(".f").forEach((el) => el.classList.add("on", "now")); window.aeriShow("js"); }
+  if (late) { $$(".f").forEach((el) => el.classList.add("on", "now")); window.sonivShow("js"); }
 
   /* ---------------- header (the menu is in index.html) ---------------- */
   const nav = $("#nav");
@@ -250,7 +250,7 @@
     const pics = {};
     $$(".orbit img").forEach((el) => { const url = el.getAttribute("src"); (pics[url] = bitmap(url)).catch(() => {}); });
     const start = () => {
-      const made = load(me.dataset.three).then(() => load(me.dataset.scene)).then(() => window.aeriScene({ canvas: $("#gl"), looks, look, at, caption, drive, dock, arrive, bitmap, pics, signal: leave.signal, onLost: plain }));
+      const made = load(me.dataset.three).then(() => load(me.dataset.scene)).then(() => window.sonivScene({ canvas: $("#gl"), looks, look, at, caption, drive, dock, arrive, bitmap, pics, signal: leave.signal, onLost: plain }));
       Promise.race([made, stall()]).then((s) => { if (over) return; scene = s; root.classList.add("gl-on"); }).catch(() => { if (!over) plain(); });
     };
     requestAnimationFrame(() => setTimeout(() => { if (!over) start(); })); // right after the first paint
@@ -306,21 +306,17 @@
   /* ---------------- the visitor's own system ---------------- */
   // Its download card is highlighted and leads, and the main buttons name it. Anything unknown gets the plain page.
   const agent = navigator.userAgent, platform = navigator.userAgentData?.platform || navigator.platform || agent;
-  const os = /Android/i.test(agent) || platform === "Android" ? "android"
-    : /iPhone|iPad|iPod/i.test(agent) || (/mac/i.test(platform) && navigator.maxTouchPoints > 1) ? "ios" // an iPad says it is a Mac
-    : /mac/i.test(platform) ? "macos" : /win/i.test(platform) ? "windows" : /linux|x11/i.test(platform) ? "linux" : null;
+  const os = /win/i.test(platform) ? "windows" : /linux|x11/i.test(platform) ? "linux" : null;
   if (os) {
-    const name = { windows: "Download for Windows", macos: "Download for macOS", linux: "Download for Linux", android: "Get it for Android", ios: "Get it for your computer" }[os];
+    const name = { windows: "Download for Windows", linux: "Download for Linux" }[os];
     $$("[data-os-label]").forEach((el) => (el.textContent = name));
-    $$(`[data-os="${os}"]`).forEach((el) => el.classList.add("me"));
   }
   // the last button on the page goes straight to the visitor's file
   const finish = $("[data-end-os]"), mine = $(`.end-card[data-os="${os}"]`);
   if (mine) finish.href = mine.href;
-  if (os === "android") $$('[data-os-label], .nav > .btn, .menu-out [href="#download"]').forEach((a) => { a.href = mine.href; a.rel = "noopener"; }); // no single file: every release is a prerelease, with one APK per processor
 
   /* ---------------- live GitHub data ---------------- */
-  const REPO = "grapedjuice/aeri";
+  const REPO = "mhafizhibrahim/soniv";
   const cached = (key, url) => {
     try {
       const hit = JSON.parse(sessionStorage.getItem(key) || "null");
@@ -339,19 +335,17 @@
     $$("[data-rel]").forEach((el) => (el.hidden = false));
   };
   try {
-    const saved = JSON.parse(localStorage.getItem("ytmrs-release-seen") || "null");
+    const saved = JSON.parse(localStorage.getItem("soniv-release-seen") || "null");
     if (saved && typeof saved.tag === "string" && fresh(saved.savedAt)) showRelease(saved.tag);
   } catch {}
-  cached("ytmrs-release", `https://api.github.com/repos/${REPO}/releases/latest`).then((rel) => {
+  cached("soniv-release", `https://api.github.com/repos/${REPO}/releases/latest`).then((rel) => {
     if (!rel || !rel.tag_name) return;
     showRelease(rel.tag_name);
-    try { localStorage.setItem("ytmrs-release-seen", JSON.stringify({ tag: rel.tag_name, savedAt: Date.now() })); } catch {}
+    try { localStorage.setItem("soniv-release-seen", JSON.stringify({ tag: rel.tag_name, savedAt: Date.now() })); } catch {}
     const assets = rel.assets || [];
-    // Each file is there under the app's name and its old one (ytm-rs-...); older releases have only the old.
-    const find = (re) => { const hits = assets.filter((a) => re.test(a.name)); return hits.find((a) => a.name.startsWith("aeri")) || hits[0]; };
+    const find = (re) => { const hits = assets.filter((a) => re.test(a.name)); return hits.find((a) => a.name.startsWith("soniv")) || hits[0]; };
     const builds = {
       windows: { x86: find(/setup-[\d.]+\.exe$/i), arm: find(/setup-[\d.]+-arm64\.exe$/i) },
-      macos: { arm: find(/setup-[\d.]+-macos-aarch64\.dmg$/i), x86: find(/setup-[\d.]+-macos-x86_64\.dmg$/i) },
     };
     const show = (system, file, chip) => {
       if (!file) return;
@@ -361,17 +355,14 @@
     };
     // Macs default to Apple silicon, everything else to x64; Chromium reports the CPU and corrects it.
     show("windows", builds.windows.x86, "x64");
-    show("macos", builds.macos.arm, "Apple silicon");
-    if (builds.macos.x86) $("[data-intel]").href = builds.macos.x86.browser_download_url; // Safari and Firefox don't say which Mac it is
     // Linux keeps the releases page: its card names formats (.deb, .rpm, Arch, AppImage) that no single file matches.
     navigator.userAgentData?.getHighEntropyValues?.(["architecture"]).then((h) => {
-      if (os === "windows" && h.architecture === "arm") show("windows", builds.windows.arm, "ARM");
-      if (os === "macos" && h.architecture === "x86") show("macos", builds.macos.x86, "Intel");
+      if (os === "windows" && h.architecture === "arm") show("windows", builds.windows.arm, "ARM64");
     }).catch(() => {});
   }).catch(() => {});
 
   // ending.js failed: the name in the footer is dressed by home.css, as it is without scripts
-  addEventListener("load", () => { if (!window.aeriEnding) root.classList.add("no-ending"); }, { once: true });
+  addEventListener("load", () => { if (!window.sonivEnding) root.classList.add("no-ending"); }, { once: true });
 
   // demo.js is late or failed: a still picture stands in for the lyrics demo, until the demo says that it is ready
   let demo = false;
@@ -380,13 +371,13 @@
     if (lenis && lenis.isSmooth) lenis.reset(); // it would go on to where the page was before the change
     const names = [...root.classList].filter((c) => c !== "no-demo");
     const top = (s) => $(s).getBoundingClientRect().top, past = top(on ? ".player" : ".lyr-still") < 80, below = top(".lyrics .after");
-    window.aeriShow([...names, ...(on ? ["no-demo"] : [])].join(" "));
+    window.sonivShow([...names, ...(on ? ["no-demo"] : [])].join(" "));
     if (past) scrollBy(0, top(".lyrics .after") - below); // it starts above the screen, or under the header: what follows it stays in place
   };
   const wait = () => { if (!demo) stand(true); };
-  window.aeriDemo = () => { demo = true; stand(false); };
+  window.sonivDemo = () => { demo = true; stand(false); };
   setTimeout(wait, 2000);
   addEventListener("load", wait, { once: true });
 
-  window.aeriReady = true; // the head script leaves the page alone from here
+  window.sonivReady = true; // the head script leaves the page alone from here
 })();
