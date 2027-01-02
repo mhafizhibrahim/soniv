@@ -403,11 +403,11 @@ html:not(.gl) .orbit { animation: arrive .8s ease-out; }
    color with the letters cut out, so a swap is a fade of a picture and nothing has to be clipped while it runs. */
 .end-mark { position: relative; aspect-ratio: 500 / 100; margin: calc(clamp(24px, 5vh, 56px) + 7.3%) var(--pad) clamp(24px, 4vh, 44px); /* 7.3%: the ghost, under the text and the links */ user-select: none; -webkit-user-select: none; }
 .end-l { position: absolute; top: 0; height: 100%; overflow: hidden; background: #2b2c34; isolation: isolate; }
-.end-l:nth-of-type(1) { left: 2%; width: 19.4%; }
-.end-l:nth-of-type(2) { left: 22.4%; width: 20.2%; }
-.end-l:nth-of-type(3) { left: 43.6%; width: 20.2%; }
-.end-l:nth-of-type(4) { left: 64.8%; width: 8%; }
-.end-l:nth-of-type(5) { left: 73.8%; width: 22%; }
+.end-l:nth-of-type(1) { left: 0%; width: 20.45%; }
+.end-l:nth-of-type(2) { left: 20.45%; width: 23.75%; }
+.end-l:nth-of-type(3) { left: 44.2%; width: 23.75%; }
+.end-l:nth-of-type(4) { left: 67.95%; width: 9.93%; }
+.end-l:nth-of-type(5) { left: 77.88%; width: 22.12%; }
 .end-l i { position: absolute; inset: 0; overflow: hidden; will-change: opacity; background: var(--at, 50% 50%) / auto var(--zoom, 150%) no-repeat; } .end-l i + i { opacity: 0; }
 .end-l img { position: absolute; left: var(--px); top: var(--py); width: auto; max-width: none; height: var(--zoom); transform: translate(calc(var(--px) * -1), calc(var(--py) * -1)); }
 .end-mark svg { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; will-change: transform; }
