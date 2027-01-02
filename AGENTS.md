@@ -6,3 +6,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change anything or open a pul
 - Text people see is American English ("color", "center"), through `tr!` and `locales/en-US/`.
 - One pull request, one change. Fill in the [pull request template](.github/pull_request_template.md).
 - Before you open it, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked` must pass. Then run the app and say what you tried. A build alone is not a check.
+
+## Commit messages
+
+- Always write commit messages in English (subject and body), and push every commit to `origin/main`.
+- Use Conventional Commits: `<type>(<scope>): <subject>` with `type` from `feat | fix | docs | style | refactor | perf | test | build | ci | chore | revert`, a short imperative lowercase subject, and a body or footer when needed (for example `BREAKING CHANGE: ...`).
+- This applies to every commit, including porting slices, docs, CI, and harness changes.
